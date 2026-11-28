@@ -13,7 +13,7 @@ test("runs guardrail tests through Vitest in production CI", () => {
 
   assert.match(packageJson.scripts["test:guardrails"], /^vitest run scripts\/test$/);
   assert.match(vitestConfig, /"scripts\/test\/\*\*\/\*\.test\.mjs"/);
-  assert.match(workflow, /^\s+- run: pnpm test\s*$/m);
+  assert.match(workflow, /^\s+run: pnpm test\s*$/m);
 });
 
 test("uses one pinned range for PR guardrails", () => {
