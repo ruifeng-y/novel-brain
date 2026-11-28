@@ -363,6 +363,26 @@ describe("blueprint worker persistence", () => {
         model: "fake-model",
       },
     });
+    const unrelatedJobId = uuidv7();
+    await pool.query(
+      `INSERT INTO jobs
+         (id, work_id, branch_id, user_id, type, status, progress, current_step,
+          job_type, work_item_key, idempotency_key, budget, checkpoint, cost)
+       SELECT $1, work_id, branch_id, user_id, 'batch_plan', 'running', 0, 'prepare',
+              'book', 'book', $2, budget, checkpoint, cost
+         FROM jobs
+        WHERE id = $3`,
+      [unrelatedJobId, `unrelated-provider-result-${unrelatedJobId}`, seeded.jobId],
+    );
+    await pool.query(
+      `INSERT INTO job_steps
+         (id, job_id, work_id, branch_id, user_id, step_key, status, attempt, output, started_at)
+       SELECT $1, id, work_id, branch_id, user_id, 'other_provider_result', 'running', 1,
+              '{"providerResult":{"text":"UNRELATED_PRIVATE_CANARY"}}'::jsonb, now()
+         FROM jobs
+        WHERE id = $2`,
+      [uuidv7(), unrelatedJobId],
+    );
 
     await pool.query(
       readFileSync("packages/db/migrations/0084_blueprint_provider_result_cleanup.sql", "utf8"),
@@ -407,6 +427,15 @@ describe("blueprint worker persistence", () => {
     });
     expect(state.rows[0]?.output_text).not.toContain("providerResult");
     expect(state.rows[0]?.output_text).not.toContain("LEGACY_BLUEPRINT_PROVIDER_PRIVATE_CANARY");
+    const unrelated = await pool.query<{ status: string; output_text: string }>(
+      `SELECT job.status, step.output::text AS output_text
+         FROM jobs AS job
+         INNER JOIN job_steps AS step ON step.job_id = job.id
+        WHERE job.id = $1`,
+      [unrelatedJobId],
+    );
+    expect(unrelated.rows[0]).toMatchObject({ status: "running" });
+    expect(unrelated.rows[0]?.output_text).toContain("UNRELATED_PRIVATE_CANARY");
   });
 
   it("reuses a provider result after a real checkpoint commit failure without double charging", async () => {

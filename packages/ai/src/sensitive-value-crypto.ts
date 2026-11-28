@@ -3,8 +3,8 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 const LOCAL_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef";
 
 function encryptionKey(): Buffer {
-  const configured =
-    process.env.SENSITIVE_VALUE_ENCRYPTION_KEY ?? process.env.MODEL_CONFIG_ENCRYPTION_KEY;
+  // Existing deployments already provision this shared key for encrypted envelopes.
+  const configured = process.env.MODEL_CONFIG_ENCRYPTION_KEY;
   const allowLocal = process.env.ALLOW_INSECURE_LOCAL_MODEL_KEY === "true";
   const value =
     configured && (configured !== LOCAL_ENCRYPTION_KEY || allowLocal)

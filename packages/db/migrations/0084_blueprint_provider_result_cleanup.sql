@@ -2,9 +2,11 @@
 -- the encrypted recovery payload was introduced. Stop automatically resuming
 -- those jobs because replaying without the encrypted result would charge twice.
 WITH affected_jobs AS (
-  SELECT DISTINCT job_id
-  FROM job_steps
-  WHERE output ? 'providerResult'
+  SELECT DISTINCT step.job_id
+  FROM job_steps AS step
+  INNER JOIN jobs AS job ON job.id = step.job_id
+  WHERE step.output ? 'providerResult'
+    AND job.type = 'generate_blueprint'
 )
 UPDATE jobs AS job
 SET status = 'failed',
@@ -17,9 +19,11 @@ WHERE job.id = affected_jobs.job_id
   AND job.status IN ('queued', 'running');
 
 WITH affected_jobs AS (
-  SELECT DISTINCT job_id
-  FROM job_steps
-  WHERE output ? 'providerResult'
+  SELECT DISTINCT step.job_id
+  FROM job_steps AS step
+  INNER JOIN jobs AS job ON job.id = step.job_id
+  WHERE step.output ? 'providerResult'
+    AND job.type = 'generate_blueprint'
 )
 UPDATE work_blueprints AS blueprint
 SET status = 'failed',
@@ -34,9 +38,11 @@ WHERE blueprint.job_id = affected_jobs.job_id
   );
 
 WITH affected_jobs AS (
-  SELECT DISTINCT job_id
-  FROM job_steps
-  WHERE output ? 'providerResult'
+  SELECT DISTINCT step.job_id
+  FROM job_steps AS step
+  INNER JOIN jobs AS job ON job.id = step.job_id
+  WHERE step.output ? 'providerResult'
+    AND job.type = 'generate_blueprint'
 )
 UPDATE job_step_attempts AS attempt
 SET status = 'failed',
@@ -53,9 +59,11 @@ WHERE step.job_id = affected_jobs.job_id
   AND attempt.status = 'running';
 
 WITH affected_jobs AS (
-  SELECT DISTINCT job_id
-  FROM job_steps
-  WHERE output ? 'providerResult'
+  SELECT DISTINCT step.job_id
+  FROM job_steps AS step
+  INNER JOIN jobs AS job ON job.id = step.job_id
+  WHERE step.output ? 'providerResult'
+    AND job.type = 'generate_blueprint'
 )
 INSERT INTO job_events
   (id, job_id, work_id, branch_id, user_id, sequence, event_type, payload)
@@ -85,13 +93,16 @@ INNER JOIN LATERAL (
   LIMIT 1
 ) AS step ON true;
 
-UPDATE job_steps
-SET output = output - 'providerResult',
+UPDATE job_steps AS step
+SET output = step.output - 'providerResult',
     status = CASE WHEN status = 'running' THEN 'failed' ELSE status END,
     error_code = COALESCE(error_code, 'RECOVERY_RESULT_PURGED'),
     error_message = COALESCE(
       error_message,
       '已保存的故事蓝图生成结果已清理，请重新生成。'
     ),
-    finished_at = COALESCE(finished_at, now())
-WHERE output ? 'providerResult';
+    finished_at = COALESCE(step.finished_at, now())
+WHERE step.output ? 'providerResult'
+  AND step.job_id IN (
+    SELECT id FROM jobs WHERE type = 'generate_blueprint'
+  );

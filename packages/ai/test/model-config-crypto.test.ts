@@ -36,4 +36,14 @@ describe("model config key encryption", () => {
     expect(encrypted).not.toContain("blueprint-provider-output-canary");
     expect(decryptSensitiveValue(encrypted)).toBe("blueprint-provider-output-canary");
   });
+
+  it("keeps existing model keys readable when a generic key variable is present", () => {
+    process.env.SENSITIVE_VALUE_ENCRYPTION_KEY = "f".repeat(32);
+    try {
+      const encrypted = encryptApiKey("sk-existing-model-key-1234");
+      expect(decryptApiKey(encrypted)).toBe("sk-existing-model-key-1234");
+    } finally {
+      delete process.env.SENSITIVE_VALUE_ENCRYPTION_KEY;
+    }
+  });
 });
