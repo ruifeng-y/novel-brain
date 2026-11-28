@@ -305,6 +305,28 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 
 正常 PR Production CI [46135666145](https://github.com/ruifeng-y/novel-brain/actions/runs/46135666145) 的 7 项检查全部通过。该签收将 `blueprint` 提升为 `parity-verified`，并作为后续生产视觉回归基线；`#293` 仍按其自身依赖和实现状态推进。
 
+## 2026-11-28 #293 生产四档候选待签收
+
+状态：**等待真实作者视觉签收**。
+
+`#293` 新增以下生产界面：
+
+- `new-project`：idea 模式的开书蓝图规模、token/费用估算、默认预算、可编辑上限、assumptions 与估算失败恢复；非 idea 模式保持原规模文案。
+- `work-overview`：蓝图确认后的“蓝图已完成”状态、第一章空稿入口，以及蓝图状态加载失败后的恢复提示。
+- 通知抽屉：蓝图 ready / failed / model-config / budget 的作者可读文案。
+
+本地 Windows 截图只用于实现检查，不作为正式基线。完成实现后必须从精确 source SHA 运行受控 Linux/Chromium `update_golden`，下载 `playwright-evidence` artifact，并用实际生成的候选替换/新增 `new-project` 与 `work-overview` Golden。候选链接、文件哈希和正常 PR CI 签名将在受控运行完成后补入本节。
+
+作者逐项签收入口：
+
+- [ ] 390：审阅 idea 估算与预算字段无裁切，空白/模板模式保持原文案；审阅总览完成态和第一章入口。
+- [ ] 900：审阅估算卡片、预算输入和总览完成态在窄桌面下的层级与可操作性。
+- [ ] 1180：审阅创建页新增内容未破坏原有导入入口、主操作和页面壳层。
+- [ ] 1440：审阅完整桌面创建页、总览完成态、费用/预算可读性与主操作位置。
+- [ ] 确认通知抽屉中的蓝图 ready / failed / model-config / budget 文案为作者语言且无私密内容。
+
+在上述复选框由作者真实确认、通行 CI 结果绑定到当前 head 之前，本候选 PR 不得合并，`#293` 不得关闭或声明完成；`new-project` 与 `work-overview` 的正式基线仍指当前已签收版本，候选截图不得替代。
+
 ## 变更规则
 
 原型页面结构、关键动作或门禁发生变化时，先更新原型、页面/动作矩阵、`docs/ui/v1-ui-parity-matrix.md` 和截图，再发起新的签收。生产 UI 不得自行偏离本基线。

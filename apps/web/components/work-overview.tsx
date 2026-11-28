@@ -31,12 +31,14 @@ import {
   styleDriftWorkspaceResponseSchema,
   styleProfileResponseSchema,
   storyLedgerWorkspaceResponseSchema,
+  workBlueprintResponseSchema,
   type ChapterWorkspace,
   type GenerationReadiness,
   type SettingEntity,
   type StyleDriftWorkspace,
   type StoryLedgerWorkspace,
   type Work,
+  type WorkBlueprint,
   type WorkOverview as WorkOverviewData,
 } from "@novel-brain/contracts";
 
@@ -90,6 +92,8 @@ export function WorkOverview({ workId }: { workId: string }) {
   const [chapters, setChapters] = useState<ChapterWorkspace[]>([]);
   const [entities, setEntities] = useState<SettingEntity[]>([]);
   const [ledger, setLedger] = useState<StoryLedgerWorkspace | null>(null);
+  const [blueprint, setBlueprint] = useState<WorkBlueprint | null>(null);
+  const [blueprintError, setBlueprintError] = useState("");
   const [styleError, setStyleError] = useState("");
   const [styleBusy, setStyleBusy] = useState(false);
   const [approvingProfileId, setApprovingProfileId] = useState<string | null>(null);
@@ -101,25 +105,33 @@ export function WorkOverview({ workId }: { workId: string }) {
     async (refreshShell = false) => {
       setLoading(true);
       setError("");
+      setBlueprintError("");
       try {
         const workData = await fetchWorkOverview(workId);
         const basePath = `/api/v1/works/${workId}/branches/${workData.mainBranch.id}`;
-        const [readinessResponse, styleResponse, chapterData, entityData, ledgerResponse] =
-          await Promise.all([
-            fetch(`${basePath}/readiness`, { cache: "no-store" }),
-            fetch(`${basePath}/style`, { cache: "no-store" }),
-            fetchAllCursorPages(
-              `${basePath}/chapters`,
-              chapterWorkspaceListResponseSchema.parse,
-              "章节列表加载失败。",
-            ).catch(() => []),
-            fetchAllCursorPages(
-              `${basePath}/entities`,
-              settingEntityListResponseSchema.parse,
-              "设定加载失败。",
-            ).catch(() => []),
-            fetch(`${basePath}/ledger`, { cache: "no-store" }),
-          ]);
+        const [
+          readinessResponse,
+          styleResponse,
+          chapterData,
+          entityData,
+          ledgerResponse,
+          blueprintResult,
+        ] = await Promise.all([
+          fetch(`${basePath}/readiness`, { cache: "no-store" }),
+          fetch(`${basePath}/style`, { cache: "no-store" }),
+          fetchAllCursorPages(
+            `${basePath}/chapters`,
+            chapterWorkspaceListResponseSchema.parse,
+            "章节列表加载失败。",
+          ).catch(() => []),
+          fetchAllCursorPages(
+            `${basePath}/entities`,
+            settingEntityListResponseSchema.parse,
+            "设定加载失败。",
+          ).catch(() => []),
+          fetch(`${basePath}/ledger`, { cache: "no-store" }),
+          loadBlueprintStatus(basePath),
+        ]);
         if (!readinessResponse.ok) {
           throw new Error(await readError(readinessResponse));
         }
@@ -127,6 +139,14 @@ export function WorkOverview({ workId }: { workId: string }) {
         setReadiness(generationReadinessResponseSchema.parse(await readinessResponse.json()).data);
         setChapters(chapterData);
         setEntities(entityData);
+        if (blueprintResult.kind === "found") {
+          setBlueprint(blueprintResult.blueprint);
+        } else if (blueprintResult.kind === "missing") {
+          setBlueprint(null);
+        } else {
+          setBlueprint(null);
+          setBlueprintError(blueprintResult.message);
+        }
         setLedger(
           ledgerResponse.ok
             ? storyLedgerWorkspaceResponseSchema.parse(await ledgerResponse.json()).data
@@ -287,7 +307,13 @@ export function WorkOverview({ workId }: { workId: string }) {
     (highest, chapter) => Math.max(highest, chapter.number),
     0,
   );
+  const writtenChapters = chapters.filter((chapter) => chapter.wordCount > 0);
+  const latestWrittenChapterNumber = writtenChapters.reduce(
+    (highest, chapter) => Math.max(highest, chapter.number),
+    0,
+  );
   const nextChapter = chapters.find((chapter) => chapter.status === "planned") ?? null;
+  const firstChapter = chapters.find((chapter) => chapter.number === 1) ?? null;
   const nextChapterNumber = nextChapter?.number ?? latestChapterNumber + 1;
   const nextChapterHref = nextChapter
     ? `/workspace/${workId}/write?chapterId=${nextChapter.id}`
@@ -322,6 +348,9 @@ export function WorkOverview({ workId }: { workId: string }) {
     .slice(0, 5);
   const isReadonly = isWorkReadonly(work.status, work.mainBranch.status);
   const readonlyLabel = readonlyScopeLabel(work.status, work.mainBranch.status);
+  const blueprintConfirmed = blueprint?.status === "confirmed";
+  const startsEmptyFirstChapter =
+    blueprintConfirmed && nextChapter?.id === firstChapter?.id && firstChapter?.wordCount === 0;
 
   return (
     <>
@@ -352,7 +381,7 @@ export function WorkOverview({ workId }: { workId: string }) {
           ) : (
             <Link className="btn btn-primary" href={nextChapterHref}>
               <PenLine size={15} aria-hidden="true" />
-              继续写作
+              {startsEmptyFirstChapter ? "开始写第一章" : "继续写作"}
             </Link>
           )}
         </div>
@@ -366,6 +395,38 @@ export function WorkOverview({ workId }: { workId: string }) {
         </div>
       ) : work.mainBranch.status === "archived" ? (
         <div className="model-notice warning">当前创作线已归档，当前为只读状态。</div>
+      ) : null}
+
+      {blueprintError ? (
+        <div className="model-notice warning" role="alert">
+          <span>{blueprintError}</span>
+          <button className="text-btn small" onClick={() => void load(true)} type="button">
+            重新加载蓝图状态
+          </button>
+        </div>
+      ) : null}
+
+      {blueprintConfirmed ? (
+        <section
+          className="panel overview-blueprint-complete"
+          aria-labelledby="blueprint-complete-title"
+        >
+          <span className="overview-blueprint-complete-mark">
+            <CheckCircle2 size={24} aria-hidden="true" />
+          </span>
+          <div>
+            <span className="panel-kicker">开书准备完成</span>
+            <h2 id="blueprint-complete-title">蓝图已完成</h2>
+            <p>
+              {startsEmptyFirstChapter
+                ? "故事圣经、核心设定和初始大纲已确认并锁定。第一章正文仍为空，章节状态为“待写”。"
+                : "故事圣经、核心设定和初始大纲已确认并锁定。可以从当前章节继续写作。"}
+            </p>
+            <Link className="text-btn small" href={`/workspace/${workId}/blueprint`}>
+              查看已确认蓝图 <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          </div>
+        </section>
       ) : null}
 
       <article className="overview-hero">
@@ -431,17 +492,17 @@ export function WorkOverview({ workId }: { workId: string }) {
             <strong>{totalWords.toLocaleString("zh-CN")}</strong>
             <span>累计字数</span>
           </div>
-          <small>已写 {chapters.length} 章</small>
+          <small>已写 {writtenChapters.length} 章</small>
         </article>
         <article className="stat-card">
           <span className="stat-icon cinnabar">
             <BookOpenCheck size={17} aria-hidden="true" />
           </span>
           <div>
-            <strong>{chapters.length}</strong>
+            <strong>{writtenChapters.length}</strong>
             <span>已写章节</span>
           </div>
-          <small>最近第 {latestChapterNumber || 0} 章</small>
+          <small>最近第 {latestWrittenChapterNumber} 章</small>
         </article>
         <article className="stat-card">
           <span className="stat-icon gold">
@@ -818,6 +879,30 @@ export function WorkOverview({ workId }: { workId: string }) {
       ) : null}
     </>
   );
+}
+
+type BlueprintStatusResult =
+  | { kind: "found"; blueprint: WorkBlueprint }
+  | { kind: "missing" }
+  | { kind: "error"; message: string };
+
+async function loadBlueprintStatus(basePath: string): Promise<BlueprintStatusResult> {
+  try {
+    const response = await fetch(`${basePath}/blueprint`, { cache: "no-store" });
+    if (response.status === 404) {
+      return { kind: "missing" };
+    }
+    if (!response.ok) {
+      return { kind: "error", message: await readError(response) };
+    }
+    const parsed = workBlueprintResponseSchema.safeParse(await response.json());
+    if (!parsed.success) {
+      return { kind: "error", message: "蓝图状态加载失败，请重试。" };
+    }
+    return { kind: "found", blueprint: parsed.data.data };
+  } catch {
+    return { kind: "error", message: "蓝图状态加载失败，请重试。" };
+  }
 }
 
 async function readError(response: Response): Promise<string> {

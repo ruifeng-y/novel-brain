@@ -147,6 +147,7 @@ describe("blueprint worker persistence", () => {
       type: "blueprint_ready",
       payload: {
         title: "故事蓝图已生成",
+        message: "故事圣经、核心设定和初始大纲已准备好，请逐项审阅。",
         href: `/workspace/${seeded.workId}/blueprint`,
       },
       dedupe_key: `blueprint:${seeded.jobId}:ready:6`,
@@ -189,6 +190,11 @@ describe("blueprint worker persistence", () => {
       seeded.userId,
       "blueprint_waiting_model_config",
       `blueprint:${seeded.jobId}:waiting_model_config:0`,
+      {
+        title: "故事蓝图正在等待模型配置",
+        message: "配置可用的规划模型后，可从当前检查点继续。",
+        href: "/workspace/settings/account",
+      },
     );
   });
 
@@ -473,6 +479,13 @@ describe("blueprint worker persistence", () => {
       seeded.userId,
       "blueprint_budget_paused",
       `blueprint:${seeded.jobId}:budget:1`,
+      {
+        title: "故事蓝图已暂停",
+        message: expect.stringMatching(
+          /^预计还需要 [\d,]+ token \/ \d+\.\d{4} 元，请调整预算后继续。$/u,
+        ),
+        href: `/workspace/${seeded.workId}/blueprint`,
+      },
     );
   });
 
@@ -529,6 +542,11 @@ describe("blueprint worker persistence", () => {
       seeded.userId,
       "blueprint_failed",
       `blueprint:${seeded.jobId}:failed:1`,
+      {
+        title: "故事蓝图生成失败",
+        message: "故事蓝图生成失败，检查点已保留",
+        href: `/workspace/${seeded.workId}/blueprint`,
+      },
     );
   });
 
@@ -699,6 +717,7 @@ async function expectNotification(
   userId: string,
   type: string,
   dedupeKey: string,
+  expectedPayload?: Record<string, unknown>,
 ) {
   const notification = await pool.query<{ type: string; payload: unknown }>(
     `SELECT type, payload FROM notifications
@@ -707,6 +726,9 @@ async function expectNotification(
   );
   expect(notification.rows).toHaveLength(1);
   expect(notification.rows[0]?.type).toBe(type);
+  if (expectedPayload) {
+    expect(notification.rows[0]?.payload).toEqual(expectedPayload);
+  }
 }
 
 async function seedQueuedBlueprint(pool: ReturnType<typeof createDatabasePool>) {

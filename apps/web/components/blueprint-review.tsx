@@ -38,6 +38,7 @@ import {
   type SetStateAction,
 } from "react";
 import {
+  BLUEPRINT_BUDGET_LIMITS,
   STORY_BIBLE_CARD_TITLES,
   apiErrorSchema,
   workBlueprintResponseSchema,
@@ -406,11 +407,11 @@ export function BlueprintReview({ workId }: { workId: string }) {
           !Number.isInteger(maxTokens) ||
           maxTokens <= blueprint.cost.totalTokens ||
           maxTokens <= blueprint.budget.maxTokens ||
-          maxTokens > 600_000 ||
+          maxTokens > BLUEPRINT_BUDGET_LIMITS.maxTokens ||
           !Number.isFinite(maxCostCny) ||
           maxCostCny <= blueprint.cost.costCny ||
           maxCostCny <= blueprint.budget.maxCostCny ||
-          maxCostCny > 10
+          maxCostCny > BLUEPRINT_BUDGET_LIMITS.maxCostCny
         ) {
           throw new Error(
             `预算必须高于已用 ${formatNumber(blueprint.cost.totalTokens)} Token 和 ${formatCny(blueprint.cost.costCny)}，且不超过上限。`,

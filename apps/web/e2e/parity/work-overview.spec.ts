@@ -9,7 +9,9 @@ import {
   styleDriftWorkspaceResponseSchema,
   volumeAuditReportResponseSchema,
   volumeAuditWorkspaceResponseSchema,
+  workBlueprintResponseSchema,
   workResponseSchema,
+  type WorkBlueprint,
   type OutlineNodeCreateRequest,
 } from "@novel-brain/contracts";
 
@@ -26,6 +28,7 @@ import {
   freezeApiTimestamps,
   productionScreenshotOptions,
 } from "../helpers/ui";
+import { startWorker } from "../helpers/worker";
 
 const origin = "http://localhost:3000";
 
@@ -112,6 +115,89 @@ async function authenticatedPage(page: Page, context: BrowserContext) {
   ]);
 }
 
+async function createPlanningModelConfig(page: Page) {
+  const token = await getCsrf(page.request);
+  const response = await page.request.post("/api/v1/model-configs", {
+    headers: { Origin: origin, "X-CSRF-Token": token },
+    data: {
+      provider: "deepseek",
+      label: "故事蓝图规划",
+      baseUrl: "https://api.deepseek.com",
+      model: "deepseek-chat",
+      apiKey: "sk-fake-overview-blueprint-1234",
+      purposes: ["planning", "writing", "review"],
+      isDefault: true,
+    },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function waitForBlueprintStatus(
+  page: Page,
+  work: WorkRef,
+  expected: WorkBlueprint["status"],
+): Promise<WorkBlueprint> {
+  let current: WorkBlueprint | null = null;
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(`${branchPath(work)}/blueprint`);
+        if (!response.ok()) {
+          return `http-${response.status()}`;
+        }
+        current = workBlueprintResponseSchema.parse(await response.json()).data;
+        return current.status;
+      },
+      { timeout: 30_000, intervals: [250, 500, 1_000] },
+    )
+    .toBe(expected);
+  if (!current) {
+    throw new Error("Blueprint status polling did not return data");
+  }
+  return current;
+}
+
+async function acknowledgeAndConfirmBlueprint(page: Page, work: WorkRef): Promise<WorkBlueprint> {
+  let blueprint = await waitForBlueprintStatus(page, work, "waiting_review");
+  if (blueprint.missingFields.length > 0) {
+    const token = await getCsrf(page.request);
+    const patched = await page.request.patch(`${branchPath(work)}/blueprint/draft`, {
+      headers: { Origin: origin, "X-CSRF-Token": token },
+      data: {
+        expectedVersion: blueprint.version,
+        operations: blueprint.missingFields.map((field, index) => ({
+          op: "add",
+          path: `/acknowledgements/${index}`,
+          value: {
+            fieldKey: field.key,
+            decision: "not_applicable",
+            reason: "当前开书基线不进入该题材字段，后续可在设定中心补充。",
+          },
+        })),
+      },
+    });
+    expect(patched.status()).toBe(200);
+    blueprint = workBlueprintResponseSchema.parse(await patched.json()).data;
+  }
+  expect(blueprint.allowedActions).toContain("confirm");
+  const token = await getCsrf(page.request);
+  const confirmed = await page.request.post(`${branchPath(work)}/blueprint/confirm`, {
+    headers: {
+      Origin: origin,
+      "X-CSRF-Token": token,
+      "Idempotency-Key": crypto.randomUUID(),
+    },
+    data: {
+      expectedVersion: blueprint.version,
+      draftHash: blueprint.draftHash,
+      acknowledgements: blueprint.acknowledgements,
+      confirmed: true,
+    },
+  });
+  expect(confirmed.status()).toBe(200);
+  return workBlueprintResponseSchema.parse(await confirmed.json()).data;
+}
+
 async function expectReadOnlyWorkNavigation(page: Page) {
   for (const label of ["故事圣经", "设定中心", "大纲工作台", "伏笔账本", "写作台"]) {
     await expect(
@@ -165,6 +251,114 @@ test("shows title, status, main branch, scale target and readiness", async ({ pa
   await expect(page.locator(".stat-grid .stat-card")).toHaveCount(6);
   await expect(page.locator(".overview-chapters")).toBeVisible();
   await expect(page.locator(".overview-links")).toBeVisible();
+});
+
+test("shows the confirmed blueprint completion state and starts an empty planned chapter", async ({
+  page,
+  context,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await authenticatedPage(page, context);
+  await createPlanningModelConfig(page);
+  const work = await createWork(page.request, {
+    mode: "idea",
+    title: "蓝图完成态",
+    idea: "一个失去名字的人，靠替别人写信找回自己的过去。",
+    genre: "xianxia",
+    scaleTarget: "short",
+    chapterLengthTarget: 3000,
+    blueprintBudget: { maxTokens: 200000, maxCostCny: 2 },
+  });
+  const worker = await startWorker();
+  try {
+    await acknowledgeAndConfirmBlueprint(page, work);
+    const chaptersResponse = await page.request.get(`${branchPath(work)}/chapters?limit=20`);
+    expect(chaptersResponse.status()).toBe(200);
+    const chapters = chapterWorkspaceListResponseSchema.parse(await chaptersResponse.json()).data;
+    const firstChapter = chapters.find((chapter) => chapter.number === 1);
+    const secondChapter = chapters.find((chapter) => chapter.number === 2);
+    expect(firstChapter).toMatchObject({
+      status: "planned",
+      wordCount: 0,
+      currentVersion: null,
+    });
+    if (!firstChapter) {
+      throw new Error("Confirmed blueprint did not create chapter 1");
+    }
+    if (!secondChapter) {
+      throw new Error("Confirmed blueprint did not create chapter 2");
+    }
+
+    await freezeApiTimestamps(page);
+    await page.goto(`/workspace/${work.id}/overview`);
+    await expect(page.getByRole("heading", { name: "蓝图已完成" })).toBeVisible();
+    await expect(page.locator(".overview-blueprint-complete")).toContainText(
+      "故事圣经、核心设定和初始大纲已确认",
+    );
+    await expect(
+      page.locator(".head-actions").getByRole("link", { name: "开始写第一章" }),
+    ).toHaveAttribute("href", `/workspace/${work.id}/write?chapterId=${firstChapter.id}`);
+    await expect(page.locator(".overview-chapters")).toContainText("待写");
+    const writtenChapterStat = page.locator(".stat-card").filter({ hasText: "已写章节" });
+    await expect(writtenChapterStat).toContainText("0");
+    await expect(writtenChapterStat).toContainText("最近第 0 章");
+    await expect(page.locator(".stat-card").filter({ hasText: "累计字数" })).toContainText(
+      "已写 0 章",
+    );
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+    for (const width of [390, 900, 1180, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator(".overview-blueprint-complete")).toBeVisible();
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+      await testInfo.attach(`work-overview-blueprint-complete-${width}`, {
+        body: await page.screenshot({
+          animations: "disabled",
+          caret: "hide",
+          fullPage: true,
+        }),
+        contentType: "image/png",
+      });
+      await expect
+        .soft(page)
+        .toHaveScreenshot(
+          ["work-overview", `work-overview-blueprint-complete-${width}.png`],
+          productionScreenshotOptions,
+        );
+    }
+    await page.getByRole("link", { name: "开始写第一章" }).click();
+    await expect(page).toHaveURL(
+      new RegExp(`/workspace/${work.id}/write\\?chapterId=${firstChapter.id}$`, "u"),
+    );
+
+    const saveVersionToken = await getCsrf(page.request);
+    const savedVersion = await page.request.post(
+      `${branchPath(work)}/chapters/${firstChapter.id}/versions`,
+      {
+        headers: { Origin: origin, "X-CSRF-Token": saveVersionToken },
+        data: {
+          version: firstChapter.version,
+          content: "第一章已经动笔，下一步应继续第二章。",
+        },
+      },
+    );
+    expect(savedVersion.status()).toBe(201);
+
+    await page.goto(`/workspace/${work.id}/overview`);
+    await expect(writtenChapterStat).toContainText("1");
+    await expect(writtenChapterStat).toContainText("最近第 1 章");
+    await expect(
+      page.locator(".head-actions").getByRole("link", { name: "继续写作" }),
+    ).toHaveAttribute("href", `/workspace/${work.id}/write?chapterId=${secondChapter.id}`);
+    await expect(
+      page.locator(".head-actions").getByRole("link", { name: "开始写第一章" }),
+    ).toHaveCount(0);
+  } finally {
+    await worker.stop();
+  }
 });
 
 test("continues into a persisted planned chapter with matching tasks and recent changes", async ({
@@ -247,6 +441,74 @@ test("continues into a persisted planned chapter with matching tasks and recent 
   await expect(page).toHaveURL(
     new RegExp(`/workspace/${work.id}/write\\?chapterId=${chapter.id}$`, "u"),
   );
+});
+
+test("keeps overview usable when blueprint status cannot be loaded", async ({ page, context }) => {
+  await authenticatedPage(page, context);
+  const work = await createWork(page.request, {
+    mode: "template",
+    templateKey: "xianxia",
+    title: "蓝图状态恢复",
+  });
+  const blueprintApi = `**/api/v1/works/${work.id}/branches/*/blueprint`;
+
+  await page.route(blueprintApi, async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "蓝图状态暂时不可用。",
+          details: {},
+          requestId: "req_blueprint_status_error",
+        },
+      }),
+    });
+  });
+
+  await page.goto(`/workspace/${work.id}/overview`);
+  await expect(page.getByRole("heading", { name: "蓝图状态恢复" })).toBeVisible();
+  const blueprintWarning = page.locator(".model-notice[role='alert']");
+  await expect(blueprintWarning).toContainText("蓝图状态暂时不可用。");
+
+  await page.unroute(blueprintApi);
+  await page.getByRole("button", { name: "重新加载蓝图状态" }).click();
+  await expect(page.getByRole("heading", { name: "蓝图状态恢复" })).toBeVisible();
+  await expect(blueprintWarning).toHaveCount(0);
+});
+
+test("recovers when the blueprint response is aborted or malformed", async ({ page, context }) => {
+  await authenticatedPage(page, context);
+  const work = await createWork(page.request, {
+    mode: "template",
+    templateKey: "xianxia",
+    title: "蓝图响应恢复",
+  });
+  const blueprintApi = `**/api/v1/works/${work.id}/branches/*/blueprint`;
+  const blueprintWarning = page.locator(".model-notice[role='alert']");
+
+  await page.route(blueprintApi, (route) => route.abort("failed"));
+  await page.goto(`/workspace/${work.id}/overview`);
+  await expect(page.getByRole("heading", { name: "蓝图响应恢复" })).toBeVisible();
+  await expect(blueprintWarning).toContainText("蓝图状态加载失败，请重试。");
+
+  await page.unroute(blueprintApi);
+  await page.route(blueprintApi, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: "{not-json",
+    }),
+  );
+  await page.getByRole("button", { name: "重新加载蓝图状态" }).click();
+  await expect(page.getByRole("heading", { name: "蓝图响应恢复" })).toBeVisible();
+  await expect(blueprintWarning).toContainText("蓝图状态加载失败，请重试。");
+
+  await page.unroute(blueprintApi);
+  await page.getByRole("button", { name: "重新加载蓝图状态" }).click();
+  await expect(page.getByRole("heading", { name: "蓝图响应恢复" })).toBeVisible();
+  await expect(blueprintWarning).toHaveCount(0);
 });
 
 test("overview handles error and four viewports", async ({ page, context }) => {

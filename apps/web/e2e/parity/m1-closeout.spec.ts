@@ -108,8 +108,8 @@ test("completes the M1 author loop through outline, writing, facts and volume au
   await authenticatedPage(page, context, request);
 
   await page.goto("/workspace/new-project");
+  await page.getByRole("button", { name: "空白作品", exact: true }).click();
   await page.getByLabel("书名").fill("忘川书");
-  await page.getByLabel("故事灵感").fill("一个被宗门抛弃的杂役，意外得到一本会吞噬记忆的古书。");
   await page.getByRole("button", { name: "创建作品并进入总览" }).click();
   await expect(page).toHaveURL(/\/workspace\/[0-9a-f-]+\/overview$/);
   const workId = /\/workspace\/([0-9a-f-]+)\/overview/.exec(page.url())?.[1];

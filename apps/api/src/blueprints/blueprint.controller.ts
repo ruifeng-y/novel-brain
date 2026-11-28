@@ -61,9 +61,12 @@ export class BlueprintController {
   @Get("blueprint-estimates")
   @ApiQuerySchema(blueprintEstimateQuerySchema)
   @ApiOkResponse({ description: "Estimated blueprint budget", schema: estimateResponseJsonSchema })
-  async estimate(@Query() query: unknown) {
+  async estimate(@Req() request: AuthenticatedRequest, @Query() query: unknown) {
     return blueprintEstimateResponseSchema.parse({
-      data: this.service.estimate(blueprintEstimateQuerySchema.parse(query ?? {})),
+      data: await this.service.estimate(
+        this.userId(request),
+        blueprintEstimateQuerySchema.parse(query ?? {}),
+      ),
       requestId: createRequestId(),
       meta: {},
     });

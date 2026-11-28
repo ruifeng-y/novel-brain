@@ -1573,6 +1573,86 @@ a:focus-visible {
   gap: 12px;
 }
 
+.creation-estimate {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 14px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.creation-estimate .panel-head {
+  align-items: flex-start;
+}
+
+.creation-estimate h3 {
+  margin: 2px 0 0;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 16px;
+}
+
+.creation-estimate-state,
+.creation-estimate > small {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.creation-estimate-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--cinnabar);
+  font-size: 12px;
+}
+
+.creation-estimate-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.creation-estimate-metrics > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  padding: 9px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.creation-estimate-metrics span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.creation-estimate-metrics strong {
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.creation-budget-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.creation-estimate-assumptions {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .creation-preview {
   position: sticky;
   top: 82px;
@@ -2197,6 +2277,41 @@ a:focus-visible {
 .title-with-badge h1 {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.overview-blueprint-complete {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  margin-bottom: 16px;
+  padding: 18px;
+  background: linear-gradient(90deg, var(--jade-soft), var(--white) 72%);
+  border-left: 4px solid var(--jade);
+}
+
+.overview-blueprint-complete-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  color: var(--jade);
+  background: var(--white);
+  border: 1px solid rgba(47, 111, 94, 0.18);
+  border-radius: 8px;
+}
+
+.overview-blueprint-complete h2 {
+  margin: 2px 0 5px;
+  font-family: Georgia, "Songti SC", serif;
+  font-size: 22px;
+}
+
+.overview-blueprint-complete p {
+  margin: 0 0 9px;
+  color: var(--ink-3);
+  font-size: 12px;
+  line-height: 1.7;
 }
 
 .overview-hero {
@@ -5650,6 +5765,11 @@ a:focus-visible {
   .creation-layout,
   .overview-grid,
   .story-bible-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .creation-estimate-metrics,
+  .creation-budget-fields {
     grid-template-columns: 1fr;
   }
 
