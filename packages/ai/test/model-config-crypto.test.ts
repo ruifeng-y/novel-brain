@@ -40,6 +40,9 @@ describe("model config key encryption", () => {
   it("keeps existing model keys readable when a generic key variable is present", () => {
     process.env.SENSITIVE_VALUE_ENCRYPTION_KEY = "f".repeat(32);
     try {
+      const existingEnvelope =
+        '{"version":1,"wrappedDataKey":"Lk3hDK11lVGojbC5.w9ZmdOVKc6gVJ3x2TIhJXQ.HDke_Y3GmhxjPtYUR3NN3QoO8-g2kOfp_4YNRRgZ7mdbiKdFwVOQt_B2pZQ","encryptedKey":"JmdoMijbFdBfRDcg.j5F-83KN9xguKrrIMJo2DQ._mekDszVYSTxXtprK-lWTmkBcWp5vfS92wo"}';
+      expect(decryptApiKey(existingEnvelope)).toBe("sk-existing-model-key-1234");
       const encrypted = encryptApiKey("sk-existing-model-key-1234");
       expect(decryptApiKey(encrypted)).toBe("sk-existing-model-key-1234");
     } finally {

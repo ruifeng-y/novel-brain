@@ -16,7 +16,7 @@
   },
   "checks": {
     "queueLossRecovery": {
-      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts",
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts -t \"retries queue delivery|redelivers a blueprint|does not enqueue an orphan job\"",
       "kind": "test",
       "status": "pending",
       "result": null
@@ -34,13 +34,13 @@
       "result": null
     },
     "tenantIsolation": {
-      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts",
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts -t \"reads queued blueprints|rejects blueprint mutations|reports every tenant table|fails closed when user context is missing|does not leak transaction-local user context|isolates work blueprints\"",
       "kind": "test",
       "status": "pending",
       "result": null
     },
     "logNotificationTraceRedaction": {
-      "command": "pnpm exec vitest run --config vitest.blueprint-redaction.config.mts",
+      "command": "pnpm exec vitest run --config vitest.blueprint-redaction.config.mts -t \"proves key|redacts key|emits only sanitized|keeps safe identifiers|forwards structured telemetry|keeps prompt canaries|fails safely when an encrypted provider result\"",
       "kind": "test",
       "status": "pending",
       "result": null

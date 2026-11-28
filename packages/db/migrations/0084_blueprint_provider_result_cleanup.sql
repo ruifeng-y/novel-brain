@@ -16,7 +16,7 @@ SET status = 'failed',
     updated_at = now()
 FROM affected_jobs
 WHERE job.id = affected_jobs.job_id
-  AND job.status IN ('queued', 'running');
+  AND job.status IN ('queued', 'preparing', 'running', 'paused');
 
 WITH affected_jobs AS (
   SELECT DISTINCT step.job_id

@@ -438,6 +438,41 @@ describe("blueprint worker persistence", () => {
     expect(unrelated.rows[0]?.output_text).toContain("UNRELATED_PRIVATE_CANARY");
   });
 
+  it.each(["waiting_model_config", "budget_paused"])(
+    "keeps paused jobs consistent when purging legacy results from %s blueprints",
+    async (blueprintStatus) => {
+      await pool.query("TRUNCATE TABLE users CASCADE");
+      const seeded = await seedQueuedBlueprint(pool);
+      await seedPendingProviderResult(pool, repository, seeded, {
+        providerResult: {
+          text: "LEGACY_PAUSED_PROVIDER_PRIVATE_CANARY",
+          model: "fake-model",
+        },
+      });
+      await pool.query(`UPDATE jobs SET status = 'paused' WHERE id = $1`, [seeded.jobId]);
+      await pool.query(`UPDATE work_blueprints SET status = $2 WHERE id = $1`, [
+        seeded.blueprintId,
+        blueprintStatus,
+      ]);
+
+      await pool.query(
+        readFileSync("packages/db/migrations/0084_blueprint_provider_result_cleanup.sql", "utf8"),
+      );
+
+      const state = await pool.query<{ job_status: string; blueprint_status: string }>(
+        `SELECT job.status AS job_status, blueprint.status AS blueprint_status
+           FROM jobs AS job
+           INNER JOIN work_blueprints AS blueprint ON blueprint.job_id = job.id
+          WHERE job.id = $1`,
+        [seeded.jobId],
+      );
+      expect(state.rows[0]).toEqual({
+        job_status: "failed",
+        blueprint_status: "failed",
+      });
+    },
+  );
+
   it("reuses a provider result after a real checkpoint commit failure without double charging", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);

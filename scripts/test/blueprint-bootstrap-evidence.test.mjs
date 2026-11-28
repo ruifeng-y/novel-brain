@@ -180,7 +180,7 @@ function finalizedEvidence() {
     check.exitCode = 0;
     check.result = `${name} completed successfully`;
     if (name !== "codeReview" && name !== "finalPrCi") {
-      check.tests = { passed: 1, failed: 0 };
+      check.tests = { passed: 1, failed: 0, expected: 1 };
     }
   }
   verified.checks.finalPrCi = {

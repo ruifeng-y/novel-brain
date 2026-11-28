@@ -11,7 +11,7 @@ function encryptionKey(): Buffer {
       ? configured
       : LOCAL_ENCRYPTION_KEY;
   if (!configured && !allowLocal) {
-    throw new Error("SENSITIVE_VALUE_ENCRYPTION_KEY or MODEL_CONFIG_ENCRYPTION_KEY is required");
+    throw new Error("MODEL_CONFIG_ENCRYPTION_KEY is required");
   }
   if (!allowLocal && configured === LOCAL_ENCRYPTION_KEY) {
     throw new Error("The local encryption key must not be used outside local development");

@@ -137,6 +137,10 @@ export function validateBlueprintBootstrapEvidence({
         `${name} must execute at least one passing test`,
       );
       assert(check.tests.failed === 0, `${name} must record zero failed tests`);
+      assert(
+        Number.isSafeInteger(check.tests.expected) && check.tests.passed === check.tests.expected,
+        `${name} must execute exactly the expected tests`,
+      );
     }
   }
 
