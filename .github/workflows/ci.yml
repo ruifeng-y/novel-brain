@@ -1,5 +1,9 @@
 name: Production CI
 
+permissions:
+  contents: read
+  actions: read
+
 on:
   workflow_dispatch:
     inputs:
@@ -50,7 +54,6 @@ jobs:
       TEST_REDIS_URL: redis://localhost:6379/2
       AUTH_SECRET: ci-auth-secret
       APP_ORIGIN: http://localhost:3000
-      GH_TOKEN: ${{ github.token }}
 
     steps:
       - uses: actions/checkout@v4
@@ -80,7 +83,10 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm --filter @novel-brain/api openapi:check
-      - run: pnpm test
+      - name: Run tests and evidence guardrails
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: pnpm test
       - run: pnpm test:integration
       - run: pnpm build
 

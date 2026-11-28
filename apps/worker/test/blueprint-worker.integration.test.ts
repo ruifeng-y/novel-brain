@@ -354,6 +354,44 @@ describe("blueprint worker persistence", () => {
     });
   });
 
+  it("preserves an encrypted result when the recovery key is temporarily unavailable", async () => {
+    await pool.query("TRUNCATE TABLE users CASCADE");
+    const seeded = await seedQueuedBlueprint(pool);
+    const storyBibleResult = await new FakeAiProvider().generateText({
+      operation: "blueprint_story_bible",
+      prompt: "seed encrypted result before key outage",
+    });
+    const encryptedResult = encryptSensitiveValue(JSON.stringify(storyBibleResult));
+    await seedPendingProviderResult(pool, repository, seeded, {
+      providerResultEncrypted: encryptedResult,
+    });
+    const provider = new CountingFakeGateway();
+
+    delete process.env.MODEL_CONFIG_ENCRYPTION_KEY;
+    process.env.ALLOW_INSECURE_LOCAL_MODEL_KEY = "false";
+    try {
+      await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
+    } finally {
+      process.env.MODEL_CONFIG_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef";
+      process.env.ALLOW_INSECURE_LOCAL_MODEL_KEY = "true";
+    }
+
+    expect(provider.generatedCalls).toBe(0);
+    const failed = await pool.query<{ status: string; error_code: string; output_text: string }>(
+      `SELECT j.status, j.error_code, js.output::text AS output_text
+         FROM jobs AS j
+         INNER JOIN job_steps AS js
+           ON js.job_id = j.id AND js.step_key = 'story_bible'
+        WHERE j.id = $1`,
+      [seeded.jobId],
+    );
+    expect(failed.rows[0]).toMatchObject({
+      status: "failed",
+      error_code: "RECOVERY_KEY_UNAVAILABLE",
+    });
+    expect(failed.rows[0]?.output_text).toContain("providerResultEncrypted");
+  });
+
   it("purges legacy plaintext Provider results and closes their audit state", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);

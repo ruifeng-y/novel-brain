@@ -79,7 +79,9 @@ export interface LoadedBlueprintJob {
   };
   pendingProviderResultFailure?: {
     step: BlueprintJobStep;
+    code: "RECOVERY_RESULT_UNREADABLE" | "RECOVERY_KEY_UNAVAILABLE";
     message: string;
+    discardProviderResult: boolean;
   };
 }
 
@@ -239,11 +241,11 @@ export class BlueprintJobProcessor {
         loaded.pendingProviderResultFailure.step,
         loaded.job.checkpoint,
         {
-          code: "RECOVERY_RESULT_UNREADABLE",
+          code: loaded.pendingProviderResultFailure.code,
           message: loaded.pendingProviderResultFailure.message,
           failureClass: "unknown",
           retryable: false,
-          discardProviderResult: true,
+          discardProviderResult: loaded.pendingProviderResultFailure.discardProviderResult,
         },
       );
       return;

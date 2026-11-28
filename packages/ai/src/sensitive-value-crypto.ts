@@ -2,6 +2,20 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
 const LOCAL_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef";
 
+export class SensitiveValueConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SensitiveValueConfigError";
+  }
+}
+
+export class InvalidSensitiveValueCiphertextError extends Error {
+  constructor() {
+    super("Invalid encrypted sensitive value");
+    this.name = "InvalidSensitiveValueCiphertextError";
+  }
+}
+
 function encryptionKey(): Buffer {
   // Existing deployments already provision this shared key for encrypted envelopes.
   const configured = process.env.MODEL_CONFIG_ENCRYPTION_KEY;
@@ -11,14 +25,16 @@ function encryptionKey(): Buffer {
       ? configured
       : LOCAL_ENCRYPTION_KEY;
   if (!configured && !allowLocal) {
-    throw new Error("MODEL_CONFIG_ENCRYPTION_KEY is required");
+    throw new SensitiveValueConfigError("MODEL_CONFIG_ENCRYPTION_KEY is required");
   }
   if (!allowLocal && configured === LOCAL_ENCRYPTION_KEY) {
-    throw new Error("The local encryption key must not be used outside local development");
+    throw new SensitiveValueConfigError(
+      "The local encryption key must not be used outside local development",
+    );
   }
   const key = Buffer.from(value, "utf8");
   if (key.length !== 32) {
-    throw new Error("The sensitive value encryption key must be 32 bytes");
+    throw new SensitiveValueConfigError("The sensitive value encryption key must be 32 bytes");
   }
   return key;
 }
@@ -31,17 +47,22 @@ export function encryptSensitiveValue(value: string): string {
 }
 
 export function decryptSensitiveValue(encrypted: string): string {
+  const key = encryptionKey();
   let envelope: { version?: number; wrappedDataKey?: string; encryptedKey?: string };
   try {
     envelope = JSON.parse(encrypted) as typeof envelope;
   } catch {
-    throw new Error("Invalid encrypted sensitive value");
+    throw new InvalidSensitiveValueCiphertextError();
   }
   if (envelope.version !== 1 || !envelope.wrappedDataKey || !envelope.encryptedKey) {
-    throw new Error("Invalid encrypted sensitive value");
+    throw new InvalidSensitiveValueCiphertextError();
   }
-  const dataKey = Buffer.from(decryptWithKey(envelope.wrappedDataKey, encryptionKey()), "base64");
-  return decryptWithKey(envelope.encryptedKey, dataKey);
+  try {
+    const dataKey = Buffer.from(decryptWithKey(envelope.wrappedDataKey, key), "base64");
+    return decryptWithKey(envelope.encryptedKey, dataKey);
+  } catch {
+    throw new InvalidSensitiveValueCiphertextError();
+  }
 }
 
 function encryptWithKey(value: string, key: Buffer): string {
@@ -54,7 +75,7 @@ function encryptWithKey(value: string, key: Buffer): string {
 function decryptWithKey(encrypted: string, key: Buffer): string {
   const [ivValue, tagValue, ciphertextValue] = encrypted.split(".");
   if (!ivValue || !tagValue || !ciphertextValue) {
-    throw new Error("Invalid encrypted sensitive value");
+    throw new InvalidSensitiveValueCiphertextError();
   }
   const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(ivValue, "base64url"));
   decipher.setAuthTag(Buffer.from(tagValue, "base64url"));
@@ -62,4 +83,8 @@ function decryptWithKey(encrypted: string, key: Buffer): string {
     decipher.update(Buffer.from(ciphertextValue, "base64url")),
     decipher.final(),
   ]).toString("utf8");
+}
+
+export function isSensitiveValueConfigError(error: unknown): error is SensitiveValueConfigError {
+  return error instanceof SensitiveValueConfigError;
 }

@@ -13,6 +13,7 @@ import {
 import {
   decryptSensitiveValue,
   encryptSensitiveValue,
+  isSensitiveValueConfigError,
   type GenerationResult,
 } from "@novel-brain/ai";
 import { configuredModelRatePerTokenCny } from "@novel-brain/core";
@@ -1068,7 +1069,12 @@ type ParsedPendingProviderResult =
     }
   | {
       result?: undefined;
-      failure: { step: BlueprintJobStep; message: string };
+      failure: {
+        step: BlueprintJobStep;
+        code: "RECOVERY_RESULT_UNREADABLE" | "RECOVERY_KEY_UNAVAILABLE";
+        message: string;
+        discardProviderResult: boolean;
+      };
     }
   | { result?: undefined; failure?: undefined };
 
@@ -1091,7 +1097,10 @@ function parsePendingProviderResult(
   let pendingValue: unknown;
   try {
     pendingValue = JSON.parse(decryptSensitiveValue(encryptedValue));
-  } catch {
+  } catch (error) {
+    if (isSensitiveValueConfigError(error)) {
+      return unavailableRecoveryKey(step);
+    }
     return invalidPendingProviderResult(step);
   }
   if (!pendingValue || typeof pendingValue !== "object" || Array.isArray(pendingValue)) {
@@ -1136,7 +1145,20 @@ function invalidPendingProviderResult(step: BlueprintJobStep): ParsedPendingProv
   return {
     failure: {
       step,
+      code: "RECOVERY_RESULT_UNREADABLE",
       message: "已保存的故事蓝图生成结果不可用，请重新生成。",
+      discardProviderResult: true,
+    },
+  };
+}
+
+function unavailableRecoveryKey(step: BlueprintJobStep): ParsedPendingProviderResult {
+  return {
+    failure: {
+      step,
+      code: "RECOVERY_KEY_UNAVAILABLE",
+      message: "故事蓝图恢复密钥暂不可用，请修复密钥配置后重试。",
+      discardProviderResult: false,
     },
   };
 }

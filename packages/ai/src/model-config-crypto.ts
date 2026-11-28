@@ -1,4 +1,8 @@
-import { decryptSensitiveValue, encryptSensitiveValue } from "./sensitive-value-crypto";
+import {
+  decryptSensitiveValue,
+  encryptSensitiveValue,
+  isSensitiveValueConfigError,
+} from "./sensitive-value-crypto";
 
 export function encryptApiKey(apiKey: string): string {
   return encryptSensitiveValue(apiKey);
@@ -7,7 +11,10 @@ export function encryptApiKey(apiKey: string): string {
 export function decryptApiKey(encrypted: string): string {
   try {
     return decryptSensitiveValue(encrypted);
-  } catch {
+  } catch (error) {
+    if (isSensitiveValueConfigError(error)) {
+      throw error;
+    }
     throw new Error("Invalid encrypted model key");
   }
 }
