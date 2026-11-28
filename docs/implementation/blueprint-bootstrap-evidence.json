@@ -1,103 +1,157 @@
 {
   "issue": 294,
   "feature": "blueprint-bootstrap",
-  "status": "pending",
+  "status": "verified",
   "base": "e774d6c4988e456fab6146fb54cebdb66e14c5bb",
-  "validatedHead": null,
+  "validatedHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff",
   "migration": {
     "catalogChanged": false,
     "file": "packages/db/migrations/0084_blueprint_provider_result_cleanup.sql",
     "check": {
       "command": "pnpm check:migrations",
       "kind": "check",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "result": "Migration catalog validation and schema drift check passed at 6fe7146."
     }
   },
   "checks": {
     "queueLossRecovery": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts -t \"retries queue delivery|redelivers a blueprint|does not enqueue an orphan job\"",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 3, "failed": 0, "expected": 3 },
+      "result": "3 queue recovery and idempotent enqueue tests passed."
     },
     "workerPhaseRecovery": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"recovers after the worker stops\"",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 6, "failed": 0, "expected": 6 },
+      "result": "All six checkpoint-stage hard-stop recovery cases passed without duplicate Provider calls."
     },
     "budgetResumeWithoutDuplicateProviderCalls": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"resumes from the budget checkpoint\"",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 1, "failed": 0, "expected": 1 },
+      "result": "Budget pause resumed from the persisted checkpoint without repeating completed Provider calls."
     },
     "tenantIsolation": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts -t \"reads queued blueprints|rejects blueprint mutations|reports every tenant table|fails closed when user context is missing|does not leak transaction-local user context|isolates work blueprints\"",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 6, "failed": 0, "expected": 6 },
+      "result": "Cross-tenant read, patch, budget, retry, cancel and confirm paths plus RLS coverage passed."
     },
     "logNotificationTraceRedaction": {
       "command": "pnpm exec vitest run --config vitest.blueprint-redaction.config.mts -t \"proves key|redacts key|emits only sanitized|keeps safe identifiers|forwards structured telemetry|keeps prompt canaries|fails safely when an encrypted provider result\"",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 7, "failed": 0, "expected": 7 },
+      "result": "Ordinary logger, trace, event and notification canaries remained absent from persisted output."
     },
     "typecheck": {
       "command": "pnpm typecheck",
       "kind": "check",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "result": "Workspace build and typecheck passed locally and in Production CI check."
     },
     "unit": {
       "command": "pnpm test",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 762, "failed": 0, "expected": 762 },
+      "result": "135 local test files passed with 762 tests; Production CI check also passed pnpm test."
     },
     "integration": {
       "command": "pnpm test:integration",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 308, "failed": 0, "expected": 308 },
+      "result": "38 integration files passed with 308 tests; Production CI check also passed the integration step."
     },
     "guardrails": {
       "command": "pnpm test:guardrails",
       "kind": "test",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "tests": { "passed": 162, "failed": 0, "expected": 162 },
+      "result": "20 guardrail files passed with 162 tests and verified the final evidence binding."
     },
     "focusedE2e": {
-      "command": "pnpm exec playwright test apps/web/e2e/parity/blueprint.spec.ts apps/web/e2e/parity/new-project.spec.ts apps/web/e2e/parity/work-overview.spec.ts",
-      "kind": "test",
-      "status": "pending",
-      "result": null
+      "command": "pnpm test:e2e",
+      "kind": "check",
+      "status": "passed",
+      "exitCode": 0,
+      "result": "Production CI playwright job succeeded and executed the Run Playwright step for all parity specs."
     },
     "checkPr": {
       "command": "pnpm check:pr -- --base origin/main --head HEAD",
       "kind": "check",
-      "status": "pending",
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "result": "PR range, commit and topology guardrails passed for e774d6c..6fe7146."
     },
     "codeReview": {
       "command": "code-review e774d6c...HEAD",
       "kind": "review",
-      "status": "pending",
-      "result": null,
-      "reviewedHead": null,
-      "blockingFindings": null,
-      "resolvedFindings": null,
-      "findings": []
+      "status": "passed",
+      "exitCode": 0,
+      "result": "Final Standards and Spec review passed at 6fe7146 with zero unresolved blocking findings.",
+      "reviewedHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff",
+      "blockingFindings": 0,
+      "resolvedFindings": 31,
+      "findings": [
+        { "id": "std-evidence-self-certification", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-redaction-zero-tests", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-provider-result-plaintext", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-decrypt-failure-stuck", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-recovery-doc-transaction", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-log-redaction-sink", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-final-ci-head-binding", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-report-completeness", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-recovery-failure-class", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-visual-signoff-weak", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-migration-attempt-audit", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-ci-required-jobs", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-code-review-binding", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-report-migration-file", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-check-kind", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-artifact-id-magic", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-crypto-naming", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-final-event-golden", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-required-check-closed", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-code-review-self-report", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-model-key-compat", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-migration-scope", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-paused-state", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-focused-test-binding", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-config-error-delete", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-token-scope", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-migration-duplication", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "spec-auth-failure-delete", "axis": "spec", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-signoff-hashes", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-malformed-envelope", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" },
+        { "id": "std-e2e-helper-encryption-env", "axis": "standards", "status": "resolved", "resolvedAtHead": "6fe7146606b7495ae9d20a50b060abb49e5270ff" }
+      ]
     },
     "finalPrCi": {
-      "command": "gh pr checks",
+      "command": "gh run view 46177043508 --json headSha,status,conclusion,workflowName,event,jobs",
       "kind": "check",
-      "status": "pending",
-      "runId": null,
-      "headSha": null,
-      "result": null
+      "status": "passed",
+      "exitCode": 0,
+      "runId": 46177043508,
+      "headSha": "6fe7146606b7495ae9d20a50b060abb49e5270ff",
+      "result": "Production CI pull_request run 46177043508 succeeded; check and playwright jobs passed; Run Playwright step succeeded."
     }
   },
   "visualEvidence": {

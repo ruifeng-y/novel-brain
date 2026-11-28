@@ -1,10 +1,12 @@
 # Post-V1 故事蓝图 Bootstrap 恢复、安全与验收
 
-> Status: implementation candidate, pending final verification.
+> Status: verified closeout evidence.
 >
 > Issue: #294. Parent: #286.
 >
 > Fixed base: `e774d6c4988e456fab6146fb54cebdb66e14c5bb`.
+>
+> Validated code head: `6fe7146606b7495ae9d20a50b060abb49e5270ff`.
 
 ## Delivered
 
@@ -22,6 +24,9 @@
   context.
 - Controlled Linux/Chromium Goldens and author signoff cover `new-project` and
   `work-overview` at 390 / 900 / 1180 / 1440.
+- Migration `0084_blueprint_provider_result_cleanup.sql` removes legacy plaintext
+  Provider recovery payloads, closes affected attempts/jobs/blueprints, and records an
+  audit event without changing the schema catalog.
 
 ## Recovery Contract
 
@@ -56,23 +61,66 @@ the Provider again.
   Provider keys, manuscript prose or private context packs.
 - Blueprint notifications use author-facing titles, messages and routes only.
 
+## Migration
+
+- File: `packages/db/migrations/0084_blueprint_provider_result_cleanup.sql`
+- Catalog change: none. The migration is data-only and filters strictly to
+  `generate_blueprint` jobs.
+- Behavior: strips legacy `providerResult`, marks active blueprint jobs and attempts
+  failed with `RECOVERY_RESULT_PURGED`, and prevents automatic replay without an
+  encrypted recovery payload.
+
 ## Evidence
 
 Machine-readable claims are recorded in
 `docs/implementation/blueprint-bootstrap-evidence.json` and are only valid when their
 corresponding command result is `passed`.
 
-Pending final evidence:
+Final verification:
 
-- Typecheck, unit, integration, guardrails, PR range and migration checks.
-- Focused `blueprint`, `new-project` and `work-overview` Playwright acceptance.
-- Standards and Spec review against the fixed base.
-- Final implementation head and PR CI run.
+- `pnpm check:migrations`
+  Migration catalog validation and schema drift check passed at 6fe7146.
+- `pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts -t "retries queue delivery|redelivers a blueprint|does not enqueue an orphan job"`
+  3 queue recovery and idempotent enqueue tests passed.
+- `pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t "recovers after the worker stops"`
+  All six checkpoint-stage hard-stop recovery cases passed without duplicate Provider calls.
+- `pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t "resumes from the budget checkpoint"`
+  Budget pause resumed from the persisted checkpoint without repeating completed Provider calls.
+- `pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts -t "reads queued blueprints|rejects blueprint mutations|reports every tenant table|fails closed when user context is missing|does not leak transaction-local user context|isolates work blueprints"`
+  Cross-tenant read, patch, budget, retry, cancel and confirm paths plus RLS coverage passed.
+- `pnpm exec vitest run --config vitest.blueprint-redaction.config.mts -t "proves key|redacts key|emits only sanitized|keeps safe identifiers|forwards structured telemetry|keeps prompt canaries|fails safely when an encrypted provider result"`
+  Ordinary logger, trace, event and notification canaries remained absent from persisted output.
+- `pnpm typecheck`
+  Workspace build and typecheck passed locally and in Production CI check.
+- `pnpm test`
+  135 local test files passed with 762 tests; Production CI check also passed pnpm test.
+- `pnpm test:integration`
+  38 integration files passed with 308 tests; Production CI check also passed the integration step.
+- `pnpm test:guardrails`
+  20 guardrail files passed with 162 tests and verified the final evidence binding.
+- `pnpm test:e2e`
+  Production CI playwright job succeeded and executed the Run Playwright step for all parity specs.
+- `pnpm check:pr -- --base origin/main --head HEAD`
+  PR range, commit and topology guardrails passed for e774d6c..6fe7146.
+- `code-review e774d6c...HEAD`
+  Final Standards and Spec review passed at 6fe7146 with zero unresolved blocking findings.
+- `gh run view 46177043508 --json headSha,status,conclusion,workflowName,event,jobs`
+  Production CI pull_request run 46177043508 succeeded; check and playwright jobs passed; Run Playwright step succeeded.
+
+Code review resolved 31 findings across Standards and Spec, including recovery data
+integrity, log/trace evidence, migration scope, visual-signoff hash binding, CI evidence
+binding, and malformed-envelope handling. Final review had zero blocking findings.
 
 Visual evidence:
 
-- `artifacts/ui/golden/new-project/new-project-{390,900,1180,1440}.png`
-- `artifacts/ui/golden/work-overview/work-overview-blueprint-complete-{390,900,1180,1440}.png`
+- `artifacts/ui/golden/new-project/new-project-390.png`
+- `artifacts/ui/golden/new-project/new-project-900.png`
+- `artifacts/ui/golden/new-project/new-project-1180.png`
+- `artifacts/ui/golden/new-project/new-project-1440.png`
+- `artifacts/ui/golden/work-overview/work-overview-blueprint-complete-390.png`
+- `artifacts/ui/golden/work-overview/work-overview-blueprint-complete-900.png`
+- `artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1180.png`
+- `artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1440.png`
 - Candidate run: Production CI `46149704802`
 - Signoff: `docs/ui/v1-prototype-signoff.md`
 
