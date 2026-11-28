@@ -28,6 +28,8 @@ export async function startWorker(
       REDIS_URL: redisUrl,
       AI_PROVIDER_MODE: "fake",
       MODEL_CONNECTION_TESTER: "fake",
+      MODEL_CONFIG_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef",
+      ALLOW_INSECURE_LOCAL_MODEL_KEY: "true",
       STORAGE_LOCAL_DIRECTORY: "test-results/playwright-storage",
       NODE_ENV: "test",
       LOG_LEVEL: "info",

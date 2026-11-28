@@ -10,7 +10,13 @@ import {
   type BlueprintStoryBibleDraft,
   type GenerateBlueprintJob,
 } from "@novel-brain/contracts";
-import type { GenerationResult } from "@novel-brain/ai";
+import {
+  decryptSensitiveValue,
+  encryptSensitiveValue,
+  isSensitiveValueAuthenticationError,
+  isSensitiveValueConfigError,
+  type GenerationResult,
+} from "@novel-brain/ai";
 import { configuredModelRatePerTokenCny } from "@novel-brain/core";
 import { createDatabasePool } from "@novel-brain/db";
 import type { Pool, PoolClient } from "pg";
@@ -63,7 +69,7 @@ interface LoadedRow {
   model: string | null;
   encrypted_key: string | null;
   pending_step_key: string | null;
-  pending_provider_result: unknown | null;
+  pending_provider_result_encrypted: string | null;
 }
 
 @Injectable()
@@ -127,7 +133,8 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
                 gp.fields, gp.field_schema, gp.rules, gp.ui_hints, gp.generation_guidance,
                 mc.provider, mc.base_url, mc.model, mc.encrypted_key,
                 pending_step.step_key AS pending_step_key,
-                pending_step.output->'providerResult' AS pending_provider_result
+                pending_step.output->>'providerResultEncrypted'
+                  AS pending_provider_result_encrypted
            FROM jobs AS j
            INNER JOIN work_blueprints AS wb
              ON wb.job_id = j.id
@@ -146,7 +153,7 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
                FROM job_steps AS js
               WHERE js.job_id = j.id
                 AND js.status IN ('running', 'failed')
-                AND js.output ? 'providerResult'
+                AND js.output ? 'providerResultEncrypted'
               ORDER BY js.started_at DESC
               LIMIT 1
            ) AS pending_step ON true
@@ -163,7 +170,7 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
       }
       const checkpoint = blueprintCheckpointSchema.parse(row.checkpoint);
       const pendingProviderResult = parsePendingProviderResult(
-        row.pending_provider_result,
+        row.pending_provider_result_encrypted,
         row.pending_step_key,
       );
       const modelRatePerTokenCny = row.model
@@ -225,7 +232,12 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
                   : {}),
               }
             : null,
-        ...(pendingProviderResult ? { pendingProviderResult } : {}),
+        ...(pendingProviderResult.result
+          ? { pendingProviderResult: pendingProviderResult.result }
+          : {}),
+        ...(pendingProviderResult.failure
+          ? { pendingProviderResultFailure: pendingProviderResult.failure }
+          : {}),
       };
     });
   }
@@ -416,12 +428,13 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
       await client.query(
         `UPDATE job_steps
             SET status = 'running',
-                output = COALESCE(output, '{}'::jsonb) ||
-                         jsonb_build_object('providerResult', $3::jsonb,
+                output = (COALESCE(output, '{}'::jsonb)
+                          - 'providerResult' - 'providerResultEncrypted') ||
+                         jsonb_build_object('providerResultEncrypted', $3::text,
                                             'costRecorded', true),
                 cost = $4::jsonb
           WHERE job_id = $1 AND step_key = $2`,
-        [payload.jobId, step, JSON.stringify(result), JSON.stringify(cost)],
+        [payload.jobId, step, encryptSensitiveValue(JSON.stringify(result)), JSON.stringify(cost)],
       );
       await client.query(
         `UPDATE job_step_attempts
@@ -849,10 +862,10 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
           ? addBlueprintCost(existingCost, failure.cost)
           : existingCost;
       if (attempt) {
-        if (failure.failureClass === "schema") {
+        if (failure.failureClass === "schema" || failure.discardProviderResult) {
           await client.query(
             `UPDATE job_steps
-                SET output = output - 'providerResult' - 'costRecorded'
+                SET output = output - 'providerResult' - 'providerResultEncrypted' - 'costRecorded'
               WHERE job_id = $1 AND step_key = $2`,
             [payload.jobId, step],
           );
@@ -1050,20 +1063,51 @@ function blueprintReservationKey(step: BlueprintJobStep, attempt: number): strin
   return `blueprint:${step}:attempt:${attempt}`;
 }
 
+type ParsedPendingProviderResult =
+  | {
+      result: { step: BlueprintJobStep; result: GenerationResult };
+      failure?: undefined;
+    }
+  | {
+      result?: undefined;
+      failure: {
+        step: BlueprintJobStep;
+        code: "RECOVERY_RESULT_UNREADABLE" | "RECOVERY_KEY_UNAVAILABLE";
+        message: string;
+        discardProviderResult: boolean;
+      };
+    }
+  | { result?: undefined; failure?: undefined };
+
 function parsePendingProviderResult(
-  value: unknown,
+  encryptedValue: unknown,
   stepKey: string | null,
-): { step: BlueprintJobStep; result: GenerationResult } | undefined {
+): ParsedPendingProviderResult {
   if (
     !stepKey ||
     !BLUEPRINT_JOB_STEPS.includes(stepKey as BlueprintJobStep) ||
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value)
+    encryptedValue === null ||
+    encryptedValue === undefined
   ) {
-    return undefined;
+    return {};
   }
-  const record = value as Record<string, unknown>;
+  const step = stepKey as BlueprintJobStep;
+  if (typeof encryptedValue !== "string") {
+    return invalidPendingProviderResult(step);
+  }
+  let pendingValue: unknown;
+  try {
+    pendingValue = JSON.parse(decryptSensitiveValue(encryptedValue));
+  } catch (error) {
+    if (isSensitiveValueConfigError(error) || isSensitiveValueAuthenticationError(error)) {
+      return unavailableRecoveryKey(step);
+    }
+    return invalidPendingProviderResult(step);
+  }
+  if (!pendingValue || typeof pendingValue !== "object" || Array.isArray(pendingValue)) {
+    return invalidPendingProviderResult(step);
+  }
+  const record = pendingValue as Record<string, unknown>;
   const usage = record.usage;
   if (
     typeof record.text !== "string" ||
@@ -1073,25 +1117,49 @@ function parsePendingProviderResult(
     typeof usage !== "object" ||
     Array.isArray(usage)
   ) {
-    return undefined;
+    return invalidPendingProviderResult(step);
   }
   const usageRecord = usage as Record<string, unknown>;
   if (typeof usageRecord.inputTokens !== "number" || typeof usageRecord.outputTokens !== "number") {
-    return undefined;
+    return invalidPendingProviderResult(step);
   }
   return {
-    step: stepKey as BlueprintJobStep,
     result: {
-      text: record.text,
-      model: record.model,
-      finishReason: "stop",
-      usage: {
-        inputTokens: usageRecord.inputTokens,
-        outputTokens: usageRecord.outputTokens,
+      step,
+      result: {
+        text: record.text,
+        model: record.model,
+        finishReason: "stop",
+        usage: {
+          inputTokens: usageRecord.inputTokens,
+          outputTokens: usageRecord.outputTokens,
+        },
+        ...(typeof record.providerRequestId === "string"
+          ? { providerRequestId: record.providerRequestId }
+          : {}),
       },
-      ...(typeof record.providerRequestId === "string"
-        ? { providerRequestId: record.providerRequestId }
-        : {}),
+    },
+  };
+}
+
+function invalidPendingProviderResult(step: BlueprintJobStep): ParsedPendingProviderResult {
+  return {
+    failure: {
+      step,
+      code: "RECOVERY_RESULT_UNREADABLE",
+      message: "已保存的故事蓝图生成结果不可用，请重新生成。",
+      discardProviderResult: true,
+    },
+  };
+}
+
+function unavailableRecoveryKey(step: BlueprintJobStep): ParsedPendingProviderResult {
+  return {
+    failure: {
+      step,
+      code: "RECOVERY_KEY_UNAVAILABLE",
+      message: "故事蓝图恢复密钥暂不可用，请修复密钥配置后重试。",
+      discardProviderResult: false,
     },
   };
 }
