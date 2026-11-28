@@ -315,7 +315,20 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 - `work-overview`：蓝图确认后的“蓝图已完成”状态、第一章空稿入口，以及蓝图状态加载失败后的恢复提示。
 - 通知抽屉：蓝图 ready / failed / model-config / budget 的作者可读文案。
 
-本地 Windows 截图只用于实现检查，不作为正式基线。完成实现后必须从精确 source SHA 运行受控 Linux/Chromium `update_golden`，下载 `playwright-evidence` artifact，并用实际生成的候选替换/新增 `new-project` 与 `work-overview` Golden。候选链接、文件哈希和正常 PR CI 签名将在受控运行完成后补入本节。
+本地 Windows 截图只用于实现检查，不作为正式基线。候选已由受控 Linux/Chromium 运行 [Production CI #46149704802](https://github.com/ruifeng-y/novel-brain/actions/runs/46149704802) 的 `update_golden` 任务在 head `ce7e371d052c0c45950f1800b643187b607a0204` 上生成，`playwright-evidence` artifact ID 为 `15265678244`。
+
+候选 SHA-256：
+
+- `new-project-390.png`：`19BEC536650E90F52E1EEB4D33D3F2589AE4D2E0BBFA544E7626D71C698DF884`
+- `new-project-900.png`：`42D3EC4A4003253AE173D748CFEB6555E00B10F5F141F8E5D786E481FD35824C`
+- `new-project-1180.png`：`462CE35ED353A3DA4642E31A1CDCB867BDCD6A1C4F836CDF44858F836BEE1282`
+- `new-project-1440.png`：`D36C63D69F327B4B8203BAFF16E53244F19A8E7AB27C53FC841507802BBCB426`
+- `work-overview-blueprint-complete-390.png`：`0319F7D6D3E692E20DE002BE7445252B6045142A87D4A8CD15EA11CD0227B566`
+- `work-overview-blueprint-complete-900.png`：`5B34D37E5A1BECDDF40AFBE6FAFA2679D81409C958CEE2DAD0BD81E5E4A5237C`
+- `work-overview-blueprint-complete-1180.png`：`A6C8C2B74793D44E5C99BC41E7971DAA0D909DB98C1047A838CF2BB2C7A66979`
+- `work-overview-blueprint-complete-1440.png`：`1370B380D02F76D6B076F80B09332E4FB3BA4E6C6B403C0081281E8637AD1B9F`
+
+`work-overview` 的正常态和长内容态候选与既有正式 Golden 哈希一致，本次只新增四个完成态文件。
 
 作者逐项签收入口：
 
