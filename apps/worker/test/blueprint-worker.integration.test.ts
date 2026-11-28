@@ -5,7 +5,7 @@ import {
   type AiGateway,
   type GenerationRequest,
 } from "@novel-brain/ai";
-import type { GenerateBlueprintJob } from "@novel-brain/contracts";
+import { BLUEPRINT_JOB_STEPS, type GenerateBlueprintJob } from "@novel-brain/contracts";
 import { uuidv7 } from "uuidv7";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -361,6 +361,55 @@ describe("blueprint worker persistence", () => {
     }
   });
 
+  it.each(BLUEPRINT_JOB_STEPS)(
+    "recovers after the worker stops following the %s checkpoint without repeating provider calls",
+    async (crashStep) => {
+      await pool.query("TRUNCATE TABLE users CASCADE");
+      const seeded = await seedQueuedBlueprint(pool);
+      const crashingRepository = new CrashAfterCommitRepository(crashStep);
+      const provider = new CountingFakeGateway();
+      try {
+        await new BlueprintJobProcessor(crashingRepository, provider).process(seeded.payload);
+
+        const interrupted = await pool.query<{ job_status: string; blueprint_status: string }>(
+          `SELECT j.status AS job_status, wb.status AS blueprint_status
+             FROM jobs AS j
+             INNER JOIN work_blueprints AS wb ON wb.job_id = j.id
+            WHERE j.id = $1`,
+          [seeded.jobId],
+        );
+        expect(interrupted.rows[0]).toEqual({
+          job_status: "failed",
+          blueprint_status: "failed",
+        });
+
+        await pool.query(
+          `UPDATE jobs
+              SET status = 'queued', error_code = NULL, error_message = NULL, finished_at = NULL
+            WHERE id = $1`,
+          [seeded.jobId],
+        );
+        await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
+          seeded.blueprintId,
+        ]);
+
+        await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
+
+        expect(provider.generatedCalls).toBe(3);
+        const recovered = await pool.query<{ status: string; current_step: string }>(
+          `SELECT status, current_step FROM work_blueprints WHERE id = $1`,
+          [seeded.blueprintId],
+        );
+        expect(recovered.rows[0]).toEqual({
+          status: "waiting_review",
+          current_step: "await_review",
+        });
+      } finally {
+        await crashingRepository.onModuleDestroy();
+      }
+    },
+  );
+
   it("keeps a job cancelled when cancellation happens during a provider call", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
@@ -489,6 +538,53 @@ describe("blueprint worker persistence", () => {
     );
   });
 
+  it("resumes from the budget checkpoint without repeating completed provider calls", async () => {
+    await pool.query("TRUNCATE TABLE users CASCADE");
+    const seeded = await seedQueuedBlueprint(pool);
+    await pool.query(
+      `UPDATE jobs
+          SET budget = '{"maxTokens":12000,"maxCostCny":1}'::jsonb
+        WHERE id = $1`,
+      [seeded.jobId],
+    );
+    const provider = new FixedUsageGateway();
+
+    await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
+
+    expect(provider.generatedCalls).toBe(1);
+    const paused = await pool.query<{ status: string; checkpoint_version: number }>(
+      `SELECT wb.status, j.checkpoint_version
+         FROM work_blueprints AS wb
+         INNER JOIN jobs AS j ON j.id = wb.job_id
+        WHERE wb.id = $1`,
+      [seeded.blueprintId],
+    );
+    expect(paused.rows[0]).toEqual({
+      status: "budget_paused",
+      checkpoint_version: 2,
+    });
+
+    await pool.query(
+      `UPDATE jobs
+          SET status = 'queued', budget = '{"maxTokens":600000,"maxCostCny":10}'::jsonb,
+              error_code = NULL, error_message = NULL, finished_at = NULL
+        WHERE id = $1`,
+      [seeded.jobId],
+    );
+    await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
+      seeded.blueprintId,
+    ]);
+
+    await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
+
+    expect(provider.generatedCalls).toBe(3);
+    const completed = await pool.query<{ status: string }>(
+      `SELECT status FROM work_blueprints WHERE id = $1`,
+      [seeded.blueprintId],
+    );
+    expect(completed.rows[0]?.status).toBe("waiting_review");
+  });
+
   it("records provider rate limits as a failed notification with preserved checkpoint", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
@@ -550,6 +646,70 @@ describe("blueprint worker persistence", () => {
     );
   });
 
+  it("keeps provider keys, prompts, prose and private context out of stored traces", async () => {
+    await pool.query("TRUNCATE TABLE users CASCADE");
+    const seeded = await seedQueuedBlueprint(pool);
+    const keyCanary = "sk-blueprint-trace-canary-never-persist";
+    const privateCanary = "PRIVATE_BLUEPRINT_PROMPT_AND_PROSE_CANARY";
+    await pool.query(`UPDATE model_configs SET encrypted_key = $2 WHERE id = $1`, [
+      seeded.modelConfigId,
+      keyCanary,
+    ]);
+    await pool.query(`UPDATE works SET title = $2, idea = $2 WHERE id = $1`, [
+      seeded.workId,
+      privateCanary,
+    ]);
+
+    await new BlueprintJobProcessor(
+      repository,
+      new LeakyFailureGateway(`${keyCanary} ${privateCanary}`),
+    ).process(seeded.payload);
+
+    const trace = await pool.query<{ persisted_text: string }>(
+      `SELECT concat_ws(
+          E'\n',
+          (
+            SELECT string_agg(
+              concat_ws(' ', status, error_code, error_message, checkpoint::text, cost::text),
+              E'\n'
+            )
+              FROM jobs
+             WHERE id = $1
+          ),
+          (
+            SELECT string_agg(
+              concat_ws(' ', status, error_code, error_message, output::text, cost::text),
+              E'\n'
+            )
+              FROM job_steps
+             WHERE job_id = $1
+          ),
+          (
+            SELECT string_agg(
+              concat_ws(' ', status, error_code, error_message, output_refs::text, cost::text),
+              E'\n'
+            )
+              FROM job_step_attempts
+             WHERE job_id = $1
+          ),
+          (
+            SELECT string_agg(concat_ws(' ', event_type, payload::text), E'\n')
+              FROM job_events
+             WHERE job_id = $1
+          ),
+          (
+            SELECT string_agg(concat_ws(' ', type, payload::text), E'\n')
+              FROM notifications
+             WHERE user_id = $2
+          )
+        ) AS persisted_text`,
+      [seeded.jobId, seeded.userId],
+    );
+
+    expect(trace.rows[0]?.persisted_text).not.toContain(keyCanary);
+    expect(trace.rows[0]?.persisted_text).not.toContain(privateCanary);
+  });
+
   it("preserves committed step costs when a later provider call fails", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
@@ -605,6 +765,21 @@ class RateLimitedGateway extends FailIfCalledGateway {
   }
 }
 
+class LeakyFailureGateway implements AiGateway {
+  constructor(private readonly message: string) {}
+
+  async generateText(): Promise<never> {
+    throw new AiProviderError(this.message, {
+      failureClass: "unknown",
+      retryable: false,
+    });
+  }
+
+  async *streamText(): AsyncIterable<{ text: string; done: boolean }> {
+    yield { text: "", done: true };
+  }
+}
+
 class CountingFakeGateway extends FakeAiProvider {
   generatedCalls = 0;
   generatedTokens = 0;
@@ -614,6 +789,21 @@ class CountingFakeGateway extends FakeAiProvider {
     const result = await super.generateText(input);
     this.generatedTokens += result.usage.inputTokens + result.usage.outputTokens;
     return result;
+  }
+}
+
+class FixedUsageGateway extends FakeAiProvider {
+  generatedCalls = 0;
+
+  override async generateText(input: GenerationRequest) {
+    this.generatedCalls += 1;
+    return {
+      ...(await super.generateText(input)),
+      usage: {
+        inputTokens: 500,
+        outputTokens: 500,
+      },
+    };
   }
 }
 
@@ -628,6 +818,25 @@ class FailOnceBlueprintRepository extends WorkerBlueprintRepository {
       throw new Error("simulated checkpoint transaction failure");
     }
     return super.commitStep(commit);
+  }
+}
+
+class CrashAfterCommitRepository extends WorkerBlueprintRepository {
+  private crashed = false;
+
+  constructor(private readonly crashStep: (typeof BLUEPRINT_JOB_STEPS)[number]) {
+    super();
+  }
+
+  override async commitStep(
+    commit: Parameters<WorkerBlueprintRepository["commitStep"]>[0],
+  ): ReturnType<WorkerBlueprintRepository["commitStep"]> {
+    const checkpoint = await super.commitStep(commit);
+    if (!this.crashed && commit.step === this.crashStep) {
+      this.crashed = true;
+      throw new Error(`simulated worker crash after ${this.crashStep}`);
+    }
+    return checkpoint;
   }
 }
 

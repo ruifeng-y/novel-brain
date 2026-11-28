@@ -1272,6 +1272,13 @@ describe("blueprint provisioning API", () => {
       .expect(403);
     expect(patch.body.error.code).toBe("FORBIDDEN_TENANT_ACCESS");
 
+    const retry = await outsider
+      .post(`${blueprintPath}/retry`)
+      .set("Origin", origin)
+      .set("X-CSRF-Token", outsiderCsrf)
+      .expect(403);
+    expect(retry.body.error.code).toBe("FORBIDDEN_TENANT_ACCESS");
+
     const cancel = await outsider
       .post(`${blueprintPath}/cancel`)
       .set("Origin", origin)

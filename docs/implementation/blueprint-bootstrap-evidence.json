@@ -1,0 +1,31 @@
+{
+  "issue": 294,
+  "feature": "blueprint-bootstrap",
+  "status": "pending",
+  "base": "e774d6c4988e456fab6146fb54cebdb66e14c5bb",
+  "validatedHead": null,
+  "migration": {
+    "catalogChanged": false,
+    "checkPassed": false
+  },
+  "checks": {
+    "queueLossRecovery": false,
+    "workerPhaseRecovery": false,
+    "budgetResumeWithoutDuplicateProviderCalls": false,
+    "tenantIsolation": false,
+    "logNotificationTraceRedaction": false,
+    "typecheck": false,
+    "unit": false,
+    "integration": false,
+    "guardrails": false,
+    "focusedE2e": false,
+    "checkPr": false,
+    "codeReview": false,
+    "finalPrCi": false
+  },
+  "visualEvidence": {
+    "authorSigned": true,
+    "candidateRunId": 46149704802,
+    "artifactSha256": "D34702C697040D84C3136D314E7EAC7A9A89CB409568C434A7C2F29199F3841E"
+  }
+}
