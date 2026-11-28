@@ -16,6 +16,13 @@ export class InvalidSensitiveValueCiphertextError extends Error {
   }
 }
 
+export class SensitiveValueAuthenticationError extends Error {
+  constructor() {
+    super("Sensitive value authentication failed");
+    this.name = "SensitiveValueAuthenticationError";
+  }
+}
+
 function encryptionKey(): Buffer {
   // Existing deployments already provision this shared key for encrypted envelopes.
   const configured = process.env.MODEL_CONFIG_ENCRYPTION_KEY;
@@ -60,8 +67,11 @@ export function decryptSensitiveValue(encrypted: string): string {
   try {
     const dataKey = Buffer.from(decryptWithKey(envelope.wrappedDataKey, key), "base64");
     return decryptWithKey(envelope.encryptedKey, dataKey);
-  } catch {
-    throw new InvalidSensitiveValueCiphertextError();
+  } catch (error) {
+    if (error instanceof InvalidSensitiveValueCiphertextError) {
+      throw error;
+    }
+    throw new SensitiveValueAuthenticationError();
   }
 }
 
@@ -87,4 +97,10 @@ function decryptWithKey(encrypted: string, key: Buffer): string {
 
 export function isSensitiveValueConfigError(error: unknown): error is SensitiveValueConfigError {
   return error instanceof SensitiveValueConfigError;
+}
+
+export function isSensitiveValueAuthenticationError(
+  error: unknown,
+): error is SensitiveValueAuthenticationError {
+  return error instanceof SensitiveValueAuthenticationError;
 }

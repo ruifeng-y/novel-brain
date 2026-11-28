@@ -14,6 +14,7 @@ export { decryptApiKey, encryptApiKey, maskApiKey } from "./model-config-crypto"
 export {
   decryptSensitiveValue,
   encryptSensitiveValue,
+  isSensitiveValueAuthenticationError,
   isSensitiveValueConfigError,
 } from "./sensitive-value-crypto";
 export {

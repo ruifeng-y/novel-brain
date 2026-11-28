@@ -13,6 +13,7 @@ import {
 import {
   decryptSensitiveValue,
   encryptSensitiveValue,
+  isSensitiveValueAuthenticationError,
   isSensitiveValueConfigError,
   type GenerationResult,
 } from "@novel-brain/ai";
@@ -1098,7 +1099,7 @@ function parsePendingProviderResult(
   try {
     pendingValue = JSON.parse(decryptSensitiveValue(encryptedValue));
   } catch (error) {
-    if (isSensitiveValueConfigError(error)) {
+    if (isSensitiveValueConfigError(error) || isSensitiveValueAuthenticationError(error)) {
       return unavailableRecoveryKey(step);
     }
     return invalidPendingProviderResult(step);
