@@ -19,6 +19,22 @@ const VISUAL_ARTIFACT_PATHS = [
   "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1440.png",
 ];
 const REQUIRED_PRODUCTION_CI_JOBS = ["check", "playwright"];
+const REQUIRED_CHECK_NAMES = [
+  "queueLossRecovery",
+  "workerPhaseRecovery",
+  "budgetResumeWithoutDuplicateProviderCalls",
+  "tenantIsolation",
+  "logNotificationTraceRedaction",
+  "typecheck",
+  "unit",
+  "integration",
+  "guardrails",
+  "focusedE2e",
+  "checkPr",
+  "codeReview",
+  "finalPrCi",
+];
+const CHECK_KINDS = new Set(["test", "check", "review"]);
 
 export function validateBlueprintBootstrapEvidence({
   evidence,
@@ -46,6 +62,11 @@ export function validateBlueprintBootstrapEvidence({
       evidence.visualEvidence?.candidateEvent === "workflow_dispatch",
     "visual evidence must come from the Production CI update_golden run",
   );
+  assert(
+    Number.isSafeInteger(evidence.visualEvidence?.candidateArtifactId) &&
+      evidence.visualEvidence.candidateArtifactId > 0,
+    "visual candidate artifact id must be a positive integer",
+  );
   assert(Array.isArray(evidence.visualEvidence?.artifacts), "visual artifacts are required");
   assert(
     evidence.visualEvidence.artifacts.length === VISUAL_ARTIFACT_PATHS.length,
@@ -70,7 +91,7 @@ export function validateBlueprintBootstrapEvidence({
   for (const required of [
     String(evidence.visualEvidence.candidateRunId),
     evidence.visualEvidence.candidateHeadSha,
-    "15265678244",
+    String(evidence.visualEvidence.candidateArtifactId),
   ]) {
     assert(signoffText.includes(required), `visual signoff is missing: ${required}`);
   }
@@ -98,7 +119,11 @@ export function validateBlueprintBootstrapEvidence({
     typeof evidence.migration?.file === "string" && evidence.migration.file.length > 0,
     "migration file identity is required",
   );
+  for (const name of REQUIRED_CHECK_NAMES) {
+    assert(checks[name], `required evidence check is missing: ${name}`);
+  }
   for (const [name, check] of Object.entries(checks)) {
+    assert(CHECK_KINDS.has(check.kind), `${name} must declare kind test, check or review`);
     assert(
       typeof check.command === "string" && check.command.length > 0,
       `${name} command required`,
@@ -106,7 +131,7 @@ export function validateBlueprintBootstrapEvidence({
     assert(check.status === "passed", `${name} must pass`);
     assert(check.exitCode === 0, `${name} must record exit code 0`);
     assert(typeof check.result === "string" && check.result.length > 0, `${name} result required`);
-    if (name !== "codeReview" && name !== "finalPrCi") {
+    if (check.kind === "test") {
       assert(
         Number.isSafeInteger(check.tests?.passed) && check.tests.passed > 0,
         `${name} must execute at least one passing test`,
@@ -122,10 +147,19 @@ export function validateBlueprintBootstrapEvidence({
   assert(actualRun.headSha === ci.headSha, "recorded CI run head does not match");
   assert(actualRun.status === "completed", "recorded CI run must be complete");
   assert(actualRun.conclusion === "success", "recorded CI run must succeed");
+  assert(
+    actualRun.workflowName === "Production CI" && actualRun.event === "pull_request",
+    "final CI must be a normal Production CI pull request run",
+  );
   const jobConclusions = new Map(actualRun.jobs.map((job) => [job.name, job.conclusion]));
   for (const name of REQUIRED_PRODUCTION_CI_JOBS) {
     assert(jobConclusions.get(name) === "success", `final CI job must pass: ${name}`);
   }
+  const playwrightSteps = actualRun.jobs.find((job) => job.name === "playwright")?.steps ?? [];
+  assert(
+    playwrightSteps.some((step) => step.name === "Run Playwright" && step.conclusion === "success"),
+    "final CI must execute the Playwright step",
+  );
 
   const visualRun = inspectRun(evidence.visualEvidence.candidateRunId);
   assert(
@@ -144,7 +178,20 @@ export function validateBlueprintBootstrapEvidence({
   assert(review.reviewedHead === evidence.validatedHead, "code review head must be validatedHead");
   assert(review.blockingFindings === 0, "code review must have zero unresolved blocking findings");
   assert(
-    Number.isSafeInteger(review.resolvedFindings) && review.resolvedFindings >= 0,
+    Array.isArray(review.findings) &&
+      review.findings.every(
+        (finding) =>
+          typeof finding.id === "string" &&
+          finding.id.length > 0 &&
+          ["standards", "spec"].includes(finding.axis) &&
+          finding.status === "resolved" &&
+          finding.resolvedAtHead === evidence.validatedHead,
+      ),
+    "code review findings must be resolved at validatedHead",
+  );
+  assert(
+    Number.isSafeInteger(review.resolvedFindings) &&
+      review.resolvedFindings === review.findings.length,
     "code review must record resolved findings",
   );
 

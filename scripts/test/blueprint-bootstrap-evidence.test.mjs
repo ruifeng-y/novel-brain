@@ -130,6 +130,41 @@ describe("post-V1 blueprint bootstrap evidence", () => {
       }),
     ).toThrow("code review head must be validatedHead");
   });
+
+  it("rejects a closed final evidence set with a required check removed", () => {
+    const verified = finalizedEvidence();
+    delete verified.checks.unit;
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText,
+        changedSinceValidation: [],
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
+      }),
+    ).toThrow("required evidence check is missing: unit");
+  });
+
+  it("rejects an update_golden run as final pull request CI", () => {
+    const verified = finalizedEvidence();
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText,
+        changedSinceValidation: [],
+        inspectRun: (runId) =>
+          runId === verified.visualEvidence.candidateRunId
+            ? inspectFixtureRun(verified, runId)
+            : {
+                ...inspectFixtureRun(verified, runId),
+                event: "workflow_dispatch",
+              },
+      }),
+    ).toThrow("normal Production CI pull request run");
+  });
 });
 
 function finalizedEvidence() {
@@ -150,6 +185,7 @@ function finalizedEvidence() {
   }
   verified.checks.finalPrCi = {
     command: "gh pr checks",
+    kind: "check",
     status: "passed",
     exitCode: 0,
     runId: 123,
@@ -158,7 +194,15 @@ function finalizedEvidence() {
   };
   verified.checks.codeReview.reviewedHead = verified.validatedHead;
   verified.checks.codeReview.blockingFindings = 0;
-  verified.checks.codeReview.resolvedFindings = 0;
+  verified.checks.codeReview.resolvedFindings = 1;
+  verified.checks.codeReview.findings = [
+    {
+      id: "review-finding-1",
+      axis: "standards",
+      status: "resolved",
+      resolvedAtHead: verified.validatedHead,
+    },
+  ];
   return verified;
 }
 
@@ -194,8 +238,12 @@ function inspectFixtureRun(value, runId) {
     workflowName: "Production CI",
     event: "pull_request",
     jobs: [
-      { name: "check", conclusion: "success" },
-      { name: "playwright", conclusion: "success" },
+      { name: "check", conclusion: "success", steps: [] },
+      {
+        name: "playwright",
+        conclusion: "success",
+        steps: [{ name: "Run Playwright", conclusion: "success" }],
+      },
     ],
   };
 }

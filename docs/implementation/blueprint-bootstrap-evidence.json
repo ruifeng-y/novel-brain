@@ -9,6 +9,7 @@
     "file": "packages/db/migrations/0084_blueprint_provider_result_cleanup.sql",
     "check": {
       "command": "pnpm check:migrations",
+      "kind": "check",
       "status": "pending",
       "result": null
     }
@@ -16,69 +17,83 @@
   "checks": {
     "queueLossRecovery": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "workerPhaseRecovery": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"recovers after the worker stops\"",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "budgetResumeWithoutDuplicateProviderCalls": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"resumes from the budget checkpoint\"",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "tenantIsolation": {
       "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "logNotificationTraceRedaction": {
       "command": "pnpm exec vitest run --config vitest.blueprint-redaction.config.mts",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "typecheck": {
       "command": "pnpm typecheck",
+      "kind": "check",
       "status": "pending",
       "result": null
     },
     "unit": {
       "command": "pnpm test",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "integration": {
       "command": "pnpm test:integration",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "guardrails": {
       "command": "pnpm test:guardrails",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "focusedE2e": {
       "command": "pnpm exec playwright test apps/web/e2e/parity/blueprint.spec.ts apps/web/e2e/parity/new-project.spec.ts apps/web/e2e/parity/work-overview.spec.ts",
+      "kind": "test",
       "status": "pending",
       "result": null
     },
     "checkPr": {
       "command": "pnpm check:pr -- --base origin/main --head HEAD",
+      "kind": "check",
       "status": "pending",
       "result": null
     },
     "codeReview": {
       "command": "code-review e774d6c...HEAD",
+      "kind": "review",
       "status": "pending",
       "result": null,
       "reviewedHead": null,
       "blockingFindings": null,
-      "resolvedFindings": null
+      "resolvedFindings": null,
+      "findings": []
     },
     "finalPrCi": {
       "command": "gh pr checks",
+      "kind": "check",
       "status": "pending",
       "runId": null,
       "headSha": null,
@@ -88,6 +103,7 @@
   "visualEvidence": {
     "authorSigned": true,
     "candidateRunId": 46149704802,
+    "candidateArtifactId": 15265678244,
     "candidateHeadSha": "ce7e371d052c0c45950f1800b643187b607a0204",
     "candidateWorkflow": "Production CI",
     "candidateEvent": "workflow_dispatch",
