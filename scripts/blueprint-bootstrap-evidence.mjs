@@ -8,10 +8,22 @@ const POST_VALIDATION_FILES = new Set([
   "docs/implementation/blueprint-bootstrap.md",
   "docs/implementation/blueprint-bootstrap-evidence.json",
 ]);
+const VISUAL_ARTIFACT_PATHS = [
+  "artifacts/ui/golden/new-project/new-project-390.png",
+  "artifacts/ui/golden/new-project/new-project-900.png",
+  "artifacts/ui/golden/new-project/new-project-1180.png",
+  "artifacts/ui/golden/new-project/new-project-1440.png",
+  "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-390.png",
+  "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-900.png",
+  "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1180.png",
+  "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1440.png",
+];
+const REQUIRED_PRODUCTION_CI_JOBS = ["check", "playwright"];
 
 export function validateBlueprintBootstrapEvidence({
   evidence,
   report,
+  signoffText,
   changedSinceValidation,
   inspectRun,
 }) {
@@ -20,10 +32,30 @@ export function validateBlueprintBootstrapEvidence({
   assert(evidence.base === BASE, "evidence base must match the fixed base");
   assert(evidence.visualEvidence?.authorSigned === true, "author visual signoff must be recorded");
   assert(
-    Number.isSafeInteger(evidence.visualEvidence?.candidateRunId),
-    "visual candidate run id must be an integer",
+    Number.isSafeInteger(evidence.visualEvidence?.candidateRunId) &&
+      evidence.visualEvidence.candidateRunId > 0,
+    "visual candidate run id must be a positive integer",
+  );
+  assert(
+    typeof evidence.visualEvidence?.candidateHeadSha === "string" &&
+      VALIDATED_HEAD_PATTERN.test(evidence.visualEvidence.candidateHeadSha),
+    "visual candidate head must be a full commit SHA",
+  );
+  assert(
+    evidence.visualEvidence?.candidateWorkflow === "Production CI" &&
+      evidence.visualEvidence?.candidateEvent === "workflow_dispatch",
+    "visual evidence must come from the Production CI update_golden run",
   );
   assert(Array.isArray(evidence.visualEvidence?.artifacts), "visual artifacts are required");
+  assert(
+    evidence.visualEvidence.artifacts.length === VISUAL_ARTIFACT_PATHS.length,
+    "visual evidence must contain two pages at four viewports",
+  );
+  assert(
+    JSON.stringify(evidence.visualEvidence.artifacts.map((artifact) => artifact.path).sort()) ===
+      JSON.stringify([...VISUAL_ARTIFACT_PATHS].sort()),
+    "visual artifact paths must cover the signed viewports exactly",
+  );
   for (const artifact of evidence.visualEvidence.artifacts) {
     assert(typeof artifact.path === "string" && artifact.path.length > 0, "artifact path required");
     assert(
@@ -34,6 +66,13 @@ export function validateBlueprintBootstrapEvidence({
       artifact.sha256 === sha256File(artifact.path),
       `artifact hash changed: ${artifact.path}`,
     );
+  }
+  for (const required of [
+    String(evidence.visualEvidence.candidateRunId),
+    evidence.visualEvidence.candidateHeadSha,
+    "15265678244",
+  ]) {
+    assert(signoffText.includes(required), `visual signoff is missing: ${required}`);
   }
 
   const checks = collectChecks(evidence);
@@ -54,6 +93,10 @@ export function validateBlueprintBootstrapEvidence({
   assert(
     evidence.migration?.catalogChanged === false,
     "data-only migration must not change schema",
+  );
+  assert(
+    typeof evidence.migration?.file === "string" && evidence.migration.file.length > 0,
+    "migration file identity is required",
   );
   for (const [name, check] of Object.entries(checks)) {
     assert(
@@ -79,6 +122,31 @@ export function validateBlueprintBootstrapEvidence({
   assert(actualRun.headSha === ci.headSha, "recorded CI run head does not match");
   assert(actualRun.status === "completed", "recorded CI run must be complete");
   assert(actualRun.conclusion === "success", "recorded CI run must succeed");
+  const jobConclusions = new Map(actualRun.jobs.map((job) => [job.name, job.conclusion]));
+  for (const name of REQUIRED_PRODUCTION_CI_JOBS) {
+    assert(jobConclusions.get(name) === "success", `final CI job must pass: ${name}`);
+  }
+
+  const visualRun = inspectRun(evidence.visualEvidence.candidateRunId);
+  assert(
+    visualRun.headSha === evidence.visualEvidence.candidateHeadSha,
+    "visual candidate run head does not match",
+  );
+  assert(
+    visualRun.status === "completed" &&
+      visualRun.conclusion === "success" &&
+      visualRun.workflowName === evidence.visualEvidence.candidateWorkflow &&
+      visualRun.event === evidence.visualEvidence.candidateEvent,
+    "visual candidate Production CI run is not successful",
+  );
+
+  const review = evidence.checks.codeReview;
+  assert(review.reviewedHead === evidence.validatedHead, "code review head must be validatedHead");
+  assert(review.blockingFindings === 0, "code review must have zero unresolved blocking findings");
+  assert(
+    Number.isSafeInteger(review.resolvedFindings) && review.resolvedFindings >= 0,
+    "code review must record resolved findings",
+  );
 
   assert(
     changedSinceValidation.every((path) => POST_VALIDATION_FILES.has(path)),
@@ -88,6 +156,7 @@ export function validateBlueprintBootstrapEvidence({
     evidence.base,
     evidence.validatedHead,
     evidence.visualEvidence.signoff,
+    evidence.migration.file,
     ...evidence.visualEvidence.artifacts.map((artifact) => artifact.path),
     ...Object.values(checks).flatMap((check) => [check.command, check.result]),
   ]) {

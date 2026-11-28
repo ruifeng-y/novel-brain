@@ -860,7 +860,7 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
           ? addBlueprintCost(existingCost, failure.cost)
           : existingCost;
       if (attempt) {
-        if (failure.failureClass === "schema" || failure.failureClass === "recovery") {
+        if (failure.failureClass === "schema" || failure.discardProviderResult) {
           await client.query(
             `UPDATE job_steps
                 SET output = output - 'providerResult' - 'providerResultEncrypted' - 'costRecorded'

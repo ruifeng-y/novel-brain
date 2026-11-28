@@ -8,6 +8,7 @@ import { validateBlueprintBootstrapEvidence } from "../blueprint-bootstrap-evide
 const evidence = JSON.parse(
   readFileSync("docs/implementation/blueprint-bootstrap-evidence.json", "utf8"),
 );
+const signoffText = readFileSync("docs/ui/v1-prototype-signoff.md", "utf8");
 
 describe("post-V1 blueprint bootstrap evidence", () => {
   it("binds final claims to executed tests and the successful CI head", () => {
@@ -23,6 +24,7 @@ describe("post-V1 blueprint bootstrap evidence", () => {
     const result = validateBlueprintBootstrapEvidence({
       evidence,
       report: readFileSync("docs/implementation/blueprint-bootstrap.md", "utf8"),
+      signoffText,
       changedSinceValidation,
       inspectRun: inspectRecordedRun,
     });
@@ -38,12 +40,9 @@ describe("post-V1 blueprint bootstrap evidence", () => {
       validateBlueprintBootstrapEvidence({
         evidence: verified,
         report: buildReport(verified),
+        signoffText,
         changedSinceValidation: [],
-        inspectRun: () => ({
-          headSha: verified.validatedHead,
-          status: "completed",
-          conclusion: "success",
-        }),
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("final CI head must equal validatedHead");
   });
@@ -56,12 +55,9 @@ describe("post-V1 blueprint bootstrap evidence", () => {
       validateBlueprintBootstrapEvidence({
         evidence: verified,
         report: buildReport(verified),
+        signoffText,
         changedSinceValidation: [],
-        inspectRun: () => ({
-          headSha: verified.validatedHead,
-          status: "completed",
-          conclusion: "success",
-        }),
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("must execute at least one passing test");
   });
@@ -74,14 +70,65 @@ describe("post-V1 blueprint bootstrap evidence", () => {
       validateBlueprintBootstrapEvidence({
         evidence: verified,
         report,
+        signoffText,
         changedSinceValidation: [],
-        inspectRun: () => ({
-          headSha: verified.validatedHead,
-          status: "completed",
-          conclusion: "success",
-        }),
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("implementation report is missing");
+  });
+
+  it("requires all eight author-signed visual artifacts", () => {
+    const verified = finalizedEvidence();
+    verified.visualEvidence.artifacts.pop();
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText,
+        changedSinceValidation: [],
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
+      }),
+    ).toThrow("two pages at four viewports");
+  });
+
+  it("requires the final Production CI check and playwright jobs", () => {
+    const verified = finalizedEvidence();
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText,
+        changedSinceValidation: [],
+        inspectRun: (runId) =>
+          runId === verified.visualEvidence.candidateRunId
+            ? inspectFixtureRun(verified, runId)
+            : {
+                headSha: verified.validatedHead,
+                status: "completed",
+                conclusion: "success",
+                workflowName: "Production CI",
+                event: "pull_request",
+                jobs: [{ name: "check", conclusion: "success" }],
+              },
+      }),
+    ).toThrow("final CI job must pass: playwright");
+  });
+
+  it("requires code review to be bound to the validated head", () => {
+    const verified = finalizedEvidence();
+    verified.checks.codeReview.reviewedHead = "b".repeat(40);
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText,
+        changedSinceValidation: [],
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
+      }),
+    ).toThrow("code review head must be validatedHead");
   });
 });
 
@@ -109,6 +156,9 @@ function finalizedEvidence() {
     headSha: verified.validatedHead,
     result: "Production CI completed successfully",
   };
+  verified.checks.codeReview.reviewedHead = verified.validatedHead;
+  verified.checks.codeReview.blockingFindings = 0;
+  verified.checks.codeReview.resolvedFindings = 0;
   return verified;
 }
 
@@ -117,6 +167,7 @@ function buildReport(value) {
     value.base,
     value.validatedHead,
     value.visualEvidence.signoff,
+    value.migration.file,
     ...value.visualEvidence.artifacts.map((artifact) => artifact.path),
     ...Object.values({
       ...value.checks,
@@ -125,10 +176,36 @@ function buildReport(value) {
   ].join("\n");
 }
 
+function inspectFixtureRun(value, runId) {
+  if (runId === value.visualEvidence.candidateRunId) {
+    return {
+      headSha: value.visualEvidence.candidateHeadSha,
+      status: "completed",
+      conclusion: "success",
+      workflowName: value.visualEvidence.candidateWorkflow,
+      event: value.visualEvidence.candidateEvent,
+      jobs: [],
+    };
+  }
+  return {
+    headSha: value.validatedHead,
+    status: "completed",
+    conclusion: "success",
+    workflowName: "Production CI",
+    event: "pull_request",
+    jobs: [
+      { name: "check", conclusion: "success" },
+      { name: "playwright", conclusion: "success" },
+    ],
+  };
+}
+
 function inspectRecordedRun(runId) {
   return JSON.parse(
-    execFileSync("gh", ["run", "view", String(runId), "--json", "headSha,status,conclusion"], {
-      encoding: "utf8",
-    }),
+    execFileSync(
+      "gh",
+      ["run", "view", String(runId), "--json", "headSha,status,conclusion,workflowName,event,jobs"],
+      { encoding: "utf8" },
+    ),
   );
 }

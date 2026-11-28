@@ -33,6 +33,58 @@ WHERE blueprint.job_id = affected_jobs.job_id
     'budget_paused'
   );
 
+WITH affected_jobs AS (
+  SELECT DISTINCT job_id
+  FROM job_steps
+  WHERE output ? 'providerResult'
+)
+UPDATE job_step_attempts AS attempt
+SET status = 'failed',
+    error_code = 'RECOVERY_RESULT_PURGED',
+    error_message = '已保存的故事蓝图生成结果已清理，请重新生成。',
+    finished_at = COALESCE(attempt.finished_at, now())
+FROM job_steps AS step,
+     affected_jobs
+WHERE step.job_id = affected_jobs.job_id
+  AND step.output ? 'providerResult'
+  AND attempt.job_id = step.job_id
+  AND attempt.step_key = step.step_key
+  AND attempt.attempt = step.attempt
+  AND attempt.status = 'running';
+
+WITH affected_jobs AS (
+  SELECT DISTINCT job_id
+  FROM job_steps
+  WHERE output ? 'providerResult'
+)
+INSERT INTO job_events
+  (id, job_id, work_id, branch_id, user_id, sequence, event_type, payload)
+SELECT
+  gen_random_uuid(),
+  job.id,
+  job.work_id,
+  job.branch_id,
+  job.user_id,
+  (
+    SELECT COALESCE(MAX(sequence), 0) + 1
+    FROM job_events
+    WHERE job_id = job.id
+  ),
+  'blueprint.recovery_result_purged',
+  jsonb_build_object(
+    'step', step.step_key,
+    'errorCode', 'RECOVERY_RESULT_PURGED'
+  )
+FROM jobs AS job
+INNER JOIN affected_jobs ON affected_jobs.job_id = job.id
+INNER JOIN LATERAL (
+  SELECT step_key
+  FROM job_steps
+  WHERE job_id = job.id AND output ? 'providerResult'
+  ORDER BY started_at DESC
+  LIMIT 1
+) AS step ON true;
+
 UPDATE job_steps
 SET output = output - 'providerResult',
     status = CASE WHEN status = 'running' THEN 'failed' ELSE status END,

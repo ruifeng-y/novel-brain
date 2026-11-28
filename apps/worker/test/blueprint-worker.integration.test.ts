@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { createDatabasePool, runMigrations } from "@novel-brain/db";
 import {
   AiProviderError,
@@ -301,7 +303,7 @@ describe("blueprint worker persistence", () => {
       operation: "blueprint_story_bible",
       prompt: "seed cached story bible result",
     });
-    await seedPendingProviderResult(pool, seeded, {
+    await seedPendingProviderResult(pool, repository, seeded, {
       providerResultEncrypted: encryptSensitiveValue(JSON.stringify(storyBibleResult)),
     });
     const provider = new CountingFakeGateway();
@@ -319,7 +321,7 @@ describe("blueprint worker persistence", () => {
   it("fails safely when an encrypted provider result cannot be decrypted", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
-    await seedPendingProviderResult(pool, seeded, {
+    await seedPendingProviderResult(pool, repository, seeded, {
       providerResultEncrypted: "not-a-valid-encrypted-result",
     });
     const provider = new CountingFakeGateway();
@@ -340,6 +342,71 @@ describe("blueprint worker persistence", () => {
       error_code: "RECOVERY_RESULT_UNREADABLE",
     });
     expect(failed.rows[0]?.output_text).not.toContain("providerResultEncrypted");
+    const reservation = await pool.query<{ status: string; failure_class: string | null }>(
+      `SELECT status, failure_class
+         FROM cost_reservations
+        WHERE job_id = $1`,
+      [seeded.jobId],
+    );
+    expect(reservation.rows[0]).toEqual({
+      status: "released",
+      failure_class: "unknown",
+    });
+  });
+
+  it("purges legacy plaintext Provider results and closes their audit state", async () => {
+    await pool.query("TRUNCATE TABLE users CASCADE");
+    const seeded = await seedQueuedBlueprint(pool);
+    await seedPendingProviderResult(pool, repository, seeded, {
+      providerResult: {
+        text: "LEGACY_BLUEPRINT_PROVIDER_PRIVATE_CANARY",
+        model: "fake-model",
+      },
+    });
+
+    await pool.query(
+      readFileSync("packages/db/migrations/0084_blueprint_provider_result_cleanup.sql", "utf8"),
+    );
+
+    const state = await pool.query<{
+      job_status: string;
+      error_code: string;
+      blueprint_status: string;
+      output_text: string;
+      attempt_status: string;
+      attempt_error_code: string;
+      event_count: number;
+    }>(
+      `SELECT j.status AS job_status, j.error_code,
+              wb.status AS blueprint_status, js.output::text AS output_text,
+              jsa.status AS attempt_status, jsa.error_code AS attempt_error_code,
+              (
+                SELECT count(*)::int
+                FROM job_events
+                WHERE job_id = j.id
+                  AND event_type = 'blueprint.recovery_result_purged'
+              ) AS event_count
+         FROM jobs AS j
+         INNER JOIN work_blueprints AS wb ON wb.job_id = j.id
+         INNER JOIN job_steps AS js
+           ON js.job_id = j.id AND js.step_key = 'story_bible'
+         INNER JOIN job_step_attempts AS jsa
+           ON jsa.job_id = js.job_id
+          AND jsa.step_key = js.step_key
+          AND jsa.attempt = js.attempt
+        WHERE j.id = $1`,
+      [seeded.jobId],
+    );
+    expect(state.rows[0]).toMatchObject({
+      job_status: "failed",
+      error_code: "RECOVERY_RESULT_PURGED",
+      blueprint_status: "failed",
+      attempt_status: "failed",
+      attempt_error_code: "RECOVERY_RESULT_PURGED",
+      event_count: 1,
+    });
+    expect(state.rows[0]?.output_text).not.toContain("providerResult");
+    expect(state.rows[0]?.output_text).not.toContain("LEGACY_BLUEPRINT_PROVIDER_PRIVATE_CANARY");
   });
 
   it("reuses a provider result after a real checkpoint commit failure without double charging", async () => {
@@ -1008,23 +1075,33 @@ async function requeueBlueprintForRecovery(
 
 async function seedPendingProviderResult(
   pool: ReturnType<typeof createDatabasePool>,
+  repository: WorkerBlueprintRepository,
   seeded: Awaited<ReturnType<typeof seedQueuedBlueprint>>,
   output: Record<string, unknown>,
 ) {
+  const loaded = await repository.loadJob(seeded.payload);
+  if (!loaded) {
+    throw new Error("Seeded blueprint job could not be loaded");
+  }
+  const checkpoint = await repository.begin(seeded.payload, loaded);
+  if (!checkpoint) {
+    throw new Error("Seeded blueprint job could not begin");
+  }
+  const reserved = await repository.reserveProviderCall(
+    seeded.payload,
+    "story_bible",
+    checkpoint,
+    1_000,
+    0.1,
+  );
+  if (!reserved) {
+    throw new Error("Seeded blueprint Provider call could not reserve");
+  }
   await pool.query(
-    `INSERT INTO job_steps
-       (id, job_id, work_id, branch_id, user_id, step_key, status, attempt,
-        input_hash, output, started_at)
-     VALUES ($1, $2, $3, $4, $5, 'story_bible', 'running', 1, $6, $7::jsonb, now())`,
-    [
-      uuidv7(),
-      seeded.jobId,
-      seeded.workId,
-      seeded.payload.branchId,
-      seeded.userId,
-      "a".repeat(64),
-      JSON.stringify(output),
-    ],
+    `UPDATE job_steps
+        SET output = $3::jsonb
+      WHERE job_id = $1 AND step_key = $2`,
+    [seeded.jobId, "story_bible", JSON.stringify(output)],
   );
 }
 

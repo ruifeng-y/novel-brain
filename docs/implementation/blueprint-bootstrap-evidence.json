@@ -6,6 +6,7 @@
   "validatedHead": null,
   "migration": {
     "catalogChanged": false,
+    "file": "packages/db/migrations/0084_blueprint_provider_result_cleanup.sql",
     "check": {
       "command": "pnpm check:migrations",
       "status": "pending",
@@ -71,7 +72,10 @@
     "codeReview": {
       "command": "code-review e774d6c...HEAD",
       "status": "pending",
-      "result": null
+      "result": null,
+      "reviewedHead": null,
+      "blockingFindings": null,
+      "resolvedFindings": null
     },
     "finalPrCi": {
       "command": "gh pr checks",
@@ -84,6 +88,9 @@
   "visualEvidence": {
     "authorSigned": true,
     "candidateRunId": 46149704802,
+    "candidateHeadSha": "ce7e371d052c0c45950f1800b643187b607a0204",
+    "candidateWorkflow": "Production CI",
+    "candidateEvent": "workflow_dispatch",
     "signoff": "docs/ui/v1-prototype-signoff.md",
     "artifacts": [
       {

@@ -108,6 +108,7 @@ export interface BlueprintFailure {
   failureClass: string;
   retryable: boolean;
   cost?: BlueprintCost;
+  discardProviderResult?: boolean;
 }
 
 export abstract class BlueprintJobStore {
@@ -240,8 +241,9 @@ export class BlueprintJobProcessor {
         {
           code: "RECOVERY_RESULT_UNREADABLE",
           message: loaded.pendingProviderResultFailure.message,
-          failureClass: "recovery",
+          failureClass: "unknown",
           retryable: false,
+          discardProviderResult: true,
         },
       );
       return;
