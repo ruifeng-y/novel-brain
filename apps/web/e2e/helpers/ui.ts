@@ -50,6 +50,10 @@ export function waitForApiResponse(
 
 export async function freezeApiTimestamps(page: Page): Promise<void> {
   await page.route("**/api/v1/**", async (route) => {
+    if ((route.request().headers()["accept"] ?? "").includes("text/event-stream")) {
+      await route.continue();
+      return;
+    }
     const response = await route.fetch();
     const contentType = response.headers()["content-type"] ?? "";
     if (!contentType.includes("application/json")) {
