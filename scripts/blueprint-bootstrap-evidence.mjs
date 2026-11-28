@@ -95,6 +95,12 @@ export function validateBlueprintBootstrapEvidence({
   ]) {
     assert(signoffText.includes(required), `visual signoff is missing: ${required}`);
   }
+  for (const artifact of evidence.visualEvidence.artifacts) {
+    assert(
+      signoffText.includes(artifact.sha256),
+      `visual signoff is missing artifact hash: ${artifact.path}`,
+    );
+  }
 
   const checks = collectChecks(evidence);
   if (evidence.status === "pending") {

@@ -92,6 +92,21 @@ describe("post-V1 blueprint bootstrap evidence", () => {
     ).toThrow("two pages at four viewports");
   });
 
+  it("requires every visual artifact hash in the author signoff", () => {
+    const verified = finalizedEvidence();
+    const missingHash = verified.visualEvidence.artifacts[0].sha256;
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        signoffText: signoffText.replace(missingHash, ""),
+        changedSinceValidation: [],
+        inspectRun: (runId) => inspectFixtureRun(verified, runId),
+      }),
+    ).toThrow("visual signoff is missing artifact hash");
+  });
+
   it("requires the final Production CI check and playwright jobs", () => {
     const verified = finalizedEvidence();
 

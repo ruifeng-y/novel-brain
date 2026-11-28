@@ -322,7 +322,11 @@ describe("blueprint worker persistence", () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
     await seedPendingProviderResult(pool, repository, seeded, {
-      providerResultEncrypted: "not-a-valid-encrypted-result",
+      providerResultEncrypted: JSON.stringify({
+        version: 1,
+        wrappedDataKey: 123,
+        encryptedKey: "not-a-valid-encrypted-key",
+      }),
     });
     const provider = new CountingFakeGateway();
 

@@ -61,7 +61,11 @@ export function decryptSensitiveValue(encrypted: string): string {
   } catch {
     throw new InvalidSensitiveValueCiphertextError();
   }
-  if (envelope.version !== 1 || !envelope.wrappedDataKey || !envelope.encryptedKey) {
+  if (
+    envelope.version !== 1 ||
+    typeof envelope.wrappedDataKey !== "string" ||
+    typeof envelope.encryptedKey !== "string"
+  ) {
     throw new InvalidSensitiveValueCiphertextError();
   }
   try {
