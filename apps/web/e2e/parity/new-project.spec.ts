@@ -94,7 +94,136 @@ test("shows every creation entry without prototype leakage at four viewports", a
   }
 });
 
-test("creates a work from an idea and persists its blueprint", async ({ page, context }) => {
+test("shows an explainable blueprint estimate and editable default budget for idea mode", async ({
+  page,
+  context,
+}) => {
+  await authenticatedPage(page, context);
+
+  const estimate = page.locator(".creation-estimate");
+  await expect(estimate.getByRole("heading", { name: "开书蓝图预算" })).toBeVisible();
+  await expect(estimate).toContainText("5 卷 / 60 章 / 120 场景");
+  await expect(estimate).toContainText("预计 180,000 Token");
+  await expect(estimate).toContainText("预计 ¥0.36");
+  await expect(estimate.getByLabel("Token 上限")).toHaveValue("216000");
+  await expect(estimate.getByLabel("费用上限（元）")).toHaveValue("1.00");
+  await expect(estimate).toContainText("按仙侠的开书蓝图基线估算");
+  await expect(estimate).toContainText("章节字数目标 3000");
+  await expect(estimate).toContainText("模型价格不可用，按当前默认单价估算");
+  await expect(page.getByLabel("故事规模").locator('option[value="long"]')).toHaveText(
+    "长篇 · 5 卷 / 60 章",
+  );
+  await expectAuthorFacingLanguage(page);
+  await expectNoPrototypeOnlyLeakage(page);
+
+  const mediumResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "GET" &&
+      url.pathname === "/api/v1/blueprint-estimates" &&
+      url.searchParams.get("genre") === "xianxia" &&
+      url.searchParams.get("scaleTarget") === "medium" &&
+      url.searchParams.get("chapterLengthTarget") === "3000"
+    );
+  });
+  await page.getByLabel("故事规模").selectOption("medium");
+  expect((await mediumResponse).status()).toBe(200);
+  await expect(estimate).toContainText("3 卷 / 36 章 / 72 场景");
+  await expect(estimate).toContainText("预计 100,000 Token");
+  await expect(estimate.getByLabel("Token 上限")).toHaveValue("120000");
+
+  const longerChapterResponse = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "GET" &&
+      url.pathname === "/api/v1/blueprint-estimates" &&
+      url.searchParams.get("scaleTarget") === "medium" &&
+      url.searchParams.get("chapterLengthTarget") === "5000"
+    );
+  });
+  await page.getByLabel("章节字数").fill("5000");
+  expect((await longerChapterResponse).status()).toBe(200);
+  await expect(estimate).toContainText("预计 120,000 Token");
+  await expect(estimate.getByLabel("Token 上限")).toHaveValue("144000");
+
+  await expect(estimate.getByLabel("Token 上限")).toHaveAttribute("min", "20000");
+  await expect(estimate.getByLabel("Token 上限")).toHaveAttribute("max", "600000");
+  await expect(estimate.getByLabel("费用上限（元）")).toHaveAttribute("min", "0.1");
+  await expect(estimate.getByLabel("费用上限（元）")).toHaveAttribute("max", "10");
+});
+
+test("rejects idea budgets outside the allowed range before submission", async ({
+  page,
+  context,
+}) => {
+  await authenticatedPage(page, context);
+  await page.getByLabel("书名").fill("预算边界");
+  await page
+    .getByLabel("故事灵感")
+    .fill("一个用于验证客户端预算边界、并且不会提交非法请求的故事。");
+
+  let submitted = false;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/works") {
+      submitted = true;
+    }
+  });
+
+  const estimate = page.locator(".creation-estimate");
+  await estimate.getByLabel("Token 上限").fill("700000");
+  await page.getByRole("button", { name: "创建并生成故事蓝图" }).click();
+  await expect(page.getByText("Token 上限必须在 20,000 到 600,000 之间。")).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/new-project$/);
+  expect(submitted).toBe(false);
+
+  await estimate.getByLabel("Token 上限").fill("216000");
+  await estimate.getByLabel("费用上限（元）").fill("10.01");
+  await page.getByRole("button", { name: "创建并生成故事蓝图" }).click();
+  await expect(page.getByText("费用上限必须在 0.10 元到 10.00 元之间。")).toBeVisible();
+  await expect(page).toHaveURL(/\/workspace\/new-project$/);
+  expect(submitted).toBe(false);
+});
+
+test("recovers estimate failure and hides blueprint budget for non-idea creation", async ({
+  page,
+  context,
+}) => {
+  await authenticatedPage(page, context);
+  await page.route("**/api/v1/blueprint-estimates?**", async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "INTERNAL_ERROR",
+          message: "开书蓝图预算暂时不可用。",
+          details: {},
+          requestId: "req_blueprint_estimate_error",
+        },
+      }),
+    });
+  });
+  await page.reload();
+  await expect(page.getByText("开书蓝图预算暂时不可用。")).toBeVisible();
+  await expect(page.getByRole("button", { name: "创建并生成故事蓝图" })).toBeDisabled();
+
+  await page.unroute("**/api/v1/blueprint-estimates?**");
+  await page.getByRole("button", { name: "重试" }).click();
+  await expect(page.getByRole("heading", { name: "开书蓝图预算" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "创建并生成故事蓝图" })).toBeEnabled();
+
+  await page.getByRole("button", { name: "空白作品", exact: true }).click();
+  await expect(page.locator(".creation-estimate")).toHaveCount(0);
+  await expect(page.getByLabel("故事规模").locator('option[value="long"]')).toHaveText(
+    "长篇 · 100 到 300 万字",
+  );
+  await expect(page.getByRole("button", { name: "创建作品并进入总览" })).toBeEnabled();
+});
+
+test("creates an idea with a custom budget and enters its persisted blueprint", async ({
+  page,
+  context,
+}) => {
   await authenticatedPage(page, context);
   await expect(page.getByRole("heading", { name: "把一个想法，长成一本书" })).toBeVisible();
   await expectAuthorFacingLanguage(page);
@@ -102,14 +231,25 @@ test("creates a work from an idea and persists its blueprint", async ({ page, co
 
   await page.getByLabel("书名").fill("忘川书");
   await page.getByLabel("故事灵感").fill("一个被宗门抛弃的杂役，意外得到一本会吞噬记忆的古书。");
+  await expect(page.locator(".creation-estimate").getByLabel("Token 上限")).toHaveValue("216000");
+  await page.locator(".creation-estimate").getByLabel("Token 上限").fill("240000");
+  await page.locator(".creation-estimate").getByLabel("费用上限（元）").fill("1.50");
   const createResponse = waitForApiResponse(page, "POST", "/api/v1/works");
-  await page.getByRole("button", { name: "创建作品并进入总览" }).click();
-  const createdWork = workResponseSchema.parse(await (await createResponse).json()).data;
+  await page.getByRole("button", { name: "创建并生成故事蓝图" }).click();
+  const response = await createResponse;
+  expect(response.request().postDataJSON()).toMatchObject({
+    mode: "idea",
+    blueprintBudget: {
+      maxTokens: 240000,
+      maxCostCny: 1.5,
+    },
+  });
+  const createdWork = workResponseSchema.parse(await response.json()).data;
 
-  await expect(page).toHaveURL(new RegExp(`/workspace/${createdWork.id}/overview$`));
-  await expect(page.getByRole("heading", { name: "忘川书" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "主创作线" })).toBeVisible();
-  await expect(page.getByText("草稿", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/workspace/${createdWork.id}/blueprint$`));
+  await expect(page.getByRole("heading", { name: "审阅故事蓝图" })).toBeVisible();
+  await expect(page.locator('.page[data-blueprint-status="queued"]')).toBeVisible();
+  await expect(page.getByText("正在生成故事蓝图")).toBeVisible();
 
   const persistedWork = await getPersistedWork(page, createdWork.id);
   expect(persistedWork).toMatchObject({
@@ -139,6 +279,13 @@ test("creates a blank work without an idea and persists it", async ({ page, cont
   const persistedWork = await getPersistedWork(page, createdWork.id);
   expect(persistedWork.sourceMode).toBe("blank");
   expect(persistedWork.idea).toBeNull();
+  expect(
+    (
+      await page.request.get(
+        `/api/v1/works/${persistedWork.id}/branches/${persistedWork.mainBranch.id}/blueprint`,
+      )
+    ).status(),
+  ).toBe(404);
 });
 
 test("creates a xianxia template work and persists its genre pack", async ({ page, context }) => {
@@ -158,6 +305,13 @@ test("creates a xianxia template work and persists its genre pack", async ({ pag
   expect(persistedWork.sourceMode).toBe("template");
   expect(persistedWork.genre).toBe("xianxia");
   expect(persistedWork.templatePack?.key).toBe("xianxia");
+  expect(
+    (
+      await page.request.get(
+        `/api/v1/works/${persistedWork.id}/branches/${persistedWork.mainBranch.id}/blueprint`,
+      )
+    ).status(),
+  ).toBe(404);
 });
 
 test("creates a history template work with military pack hints", async ({ page, context }) => {
@@ -227,7 +381,7 @@ test("shows loading, disabled, error and long-content states", async ({ page, co
     });
   });
 
-  const submit = page.getByRole("button", { name: "创建作品并进入总览" });
+  const submit = page.getByRole("button", { name: "创建并生成故事蓝图" });
   await submit.click();
   await expect(submit).toBeDisabled();
   release?.();

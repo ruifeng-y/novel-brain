@@ -255,6 +255,14 @@ test("waits for model configuration and can cancel before generation", async ({
     await expect(page.getByRole("heading", { name: "还差一个可用的模型连接" })).toBeVisible();
     await expect(page.getByRole("link", { name: "打开模型设置" })).toBeVisible();
     await expect(page.getByRole("button", { name: "配置完成后重试" })).toBeVisible();
+    await page.locator(".notification-trigger").click();
+    const notificationDrawer = page.locator("#notification-drawer");
+    await expect(notificationDrawer.locator(".notification-item-copy small").first()).toContainText(
+      "等待模型配置 ·",
+    );
+    await expect(notificationDrawer).toContainText("故事蓝图正在等待模型配置");
+    await expect(notificationDrawer).toContainText("配置可用的规划模型后，可从当前检查点继续。");
+    await page.getByRole("button", { name: "关闭通知" }).click();
 
     const cancelResponse = page.waitForResponse(
       (response) =>
@@ -294,6 +302,15 @@ test("polls a queued blueprint until generation finishes", async ({ page, contex
       timeout: 30_000,
     });
     await expect(page.locator(".story-bible-card")).toHaveCount(9);
+    await page.locator(".notification-trigger").click();
+    const notificationDrawer = page.locator("#notification-drawer");
+    await expect(notificationDrawer.locator(".notification-item-copy small").first()).toContainText(
+      "可以确认 ·",
+    );
+    await expect(notificationDrawer).toContainText("故事蓝图已生成");
+    await expect(notificationDrawer).toContainText(
+      "故事圣经、核心设定和初始大纲已准备好，请逐项审阅。",
+    );
   } finally {
     await worker.stop();
   }

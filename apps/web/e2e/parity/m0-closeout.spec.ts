@@ -50,8 +50,8 @@ test("completes the full M0 author journey through the production UI", async ({
   await expect(page.getByText("连接正常。")).toBeVisible();
 
   await page.goto("/workspace/new-project");
+  await page.getByRole("button", { name: "空白作品", exact: true }).click();
   await page.getByLabel("书名").fill("忘川书");
-  await page.getByLabel("故事灵感").fill("一个被宗门抛弃的杂役，意外得到一本会吞噬记忆的古书。");
   await page.getByRole("button", { name: "创建作品并进入总览" }).click();
   await expect(page).toHaveURL(/\/workspace\/[0-9a-f-]+\/overview$/);
   const workId = /\/workspace\/([0-9a-f-]+)\/overview/.exec(page.url())?.[1];
@@ -182,7 +182,7 @@ test("checks every M0 parity page at all signed-off viewports and author languag
       id: "new-project",
       path: "/workspace/new-project",
       heading: "把一个想法，长成一本书",
-      ready: ".mode-switch",
+      ready: ".creation-estimate-metrics",
       signedGolden: true,
     },
     {

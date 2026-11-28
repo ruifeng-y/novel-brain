@@ -28,7 +28,7 @@ import {
   type GenerateBlueprintJob,
   type WorkBlueprint,
 } from "@novel-brain/contracts";
-import { estimateBlueprint } from "@novel-brain/core";
+import { configuredModelRatePerTokenCny, estimateBlueprint } from "@novel-brain/core";
 import { uuidv7 } from "uuidv7";
 
 import { ApiError } from "../common/api-error";
@@ -53,20 +53,23 @@ export class BlueprintService {
     private readonly queue: BlueprintJobQueue,
   ) {}
 
-  estimate(input: BlueprintEstimateQuery): BlueprintEstimate {
-    return estimateBlueprint({
-      ...input,
-    });
+  async estimate(userId: string, input: BlueprintEstimateQuery): Promise<BlueprintEstimate> {
+    const modelConfig = await this.repository.preferredPlanningModelConfig(userId);
+    return this.estimateForModel(input, modelConfig?.model);
   }
 
   async prepareForIdea(input: PrepareIdeaBlueprintInput): Promise<BlueprintJobProvision> {
-    const estimate = this.estimate({
-      genre: input.genre,
-      scaleTarget: input.scaleTarget,
-      chapterLengthTarget: input.chapterLengthTarget,
-    });
+    const modelConfig = await this.repository.preferredPlanningModelConfig(input.userId);
+    const estimate = this.estimateForModel(
+      {
+        genre: input.genre,
+        scaleTarget: input.scaleTarget,
+        chapterLengthTarget: input.chapterLengthTarget,
+      },
+      modelConfig?.model,
+    );
     const budget = input.budgetOverride ?? estimate.defaultBudget;
-    const modelConfigId = await this.repository.preferredModelConfigId(input.userId);
+    const modelConfigId = modelConfig?.id ?? null;
     const jobId = uuidv7();
     const inputHash = createHash("sha256")
       .update(
@@ -114,6 +117,17 @@ export class BlueprintService {
       budget,
       jobPayload,
     };
+  }
+
+  private estimateForModel(
+    input: BlueprintEstimateQuery,
+    model: string | undefined,
+  ): BlueprintEstimate {
+    const modelRatePerTokenCny = model ? configuredModelRatePerTokenCny(model) : undefined;
+    return estimateBlueprint({
+      ...input,
+      ...(modelRatePerTokenCny !== undefined ? { modelRatePerTokenCny } : {}),
+    });
   }
 
   async enqueue(provision: BlueprintJobProvision): Promise<void> {

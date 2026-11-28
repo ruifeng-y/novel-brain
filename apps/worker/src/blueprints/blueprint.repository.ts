@@ -11,6 +11,7 @@ import {
   type GenerateBlueprintJob,
 } from "@novel-brain/contracts";
 import type { GenerationResult } from "@novel-brain/ai";
+import { configuredModelRatePerTokenCny } from "@novel-brain/core";
 import { createDatabasePool } from "@novel-brain/db";
 import type { Pool, PoolClient } from "pg";
 import { uuidv7 } from "uuidv7";
@@ -165,7 +166,9 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
         row.pending_provider_result,
         row.pending_step_key,
       );
-      const modelRatePerTokenCny = row.model ? configuredModelRate(row.model) : undefined;
+      const modelRatePerTokenCny = row.model
+        ? configuredModelRatePerTokenCny(row.model)
+        : undefined;
       const contextWindowTokens = row.model ? configuredContextWindowTokens(row.model) : undefined;
       return {
         job: {
@@ -1093,16 +1096,6 @@ function parsePendingProviderResult(
   };
 }
 
-function configuredModelRate(model: string): number | undefined {
-  const modelRates = parseConfiguredModelRates();
-  const modelRate = modelRates[model];
-  if (modelRate !== undefined) {
-    return modelRate;
-  }
-  const value = Number(process.env.BLUEPRINT_MODEL_RATE_PER_TOKEN_CNY ?? "");
-  return Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
 function configuredContextWindowTokens(model: string): number | undefined {
   const modelContextWindows = parseConfiguredModelContextWindows();
   const modelContextWindow = modelContextWindows[model];
@@ -1111,10 +1104,6 @@ function configuredContextWindowTokens(model: string): number | undefined {
   }
   const value = Number(process.env.BLUEPRINT_MODEL_CONTEXT_WINDOW_TOKENS ?? "");
   return Number.isInteger(value) && value > 0 ? value : undefined;
-}
-
-function parseConfiguredModelRates(): Record<string, number> {
-  return parseConfiguredModelNumbers(process.env.BLUEPRINT_MODEL_RATES_JSON);
 }
 
 function parseConfiguredModelContextWindows(): Record<string, number> {

@@ -1,7 +1,7 @@
 # Implementation frontier v2
 
-> Updated: 2026-11-27.
-> Repository baseline: `main@c7f3e54`, after PR #285 triggered final deployment and readiness evidence.
+> Updated: 2026-11-28.
+> Repository baseline: `main@56b05e3`, after PR #300 merged the blueprint review production page.
 
 ## 1. Current truth
 
@@ -25,16 +25,17 @@
 - #104 is in final release closeout: all 17 production pages are `parity-verified`, the page-level action audit is complete, and #238 records UI-001..UI-009 as `verified`. The total ledger records 115 of 115 V1 capabilities as `verified`; EVAL-002 is bound to Production CI `45944913873` at head `e204faa`. CONT-001 is explicitly deferred. The remaining gate is the final release-evidence binding.
 - #239 records two signed human reviewer records and 816 raw scores for the frozen quality packet as `complete-with-warnings`. #273 records 24/24 product-owner replacement decisions, invalidates old scores for clean review and has external attestation. #278 was closed `NOT_PLANNED` without a frozen clean packet or 24/24 replacement approval; #279 is not a V1 deliverable. `outline_adherence = 1.000000` passes, while `hook_prose_score = 1.882353` remains historical evidence for the deferred capability. #240 approves `interRaterVarianceThreshold = 0.1`.
 - PR #213 closed the #142 delivery retro through Issue #212: commit validation now accepts common project terms in Chinese prose, and parity screenshot failures are collected across all viewports in one run.
-- Post-V1 story blueprint bootstrap is specified by ADR 0029 and #286. #287–#289 are closed. #290 merged through PR #298 at `48522ce8372fe13b2671ec4c72f94fcc537e1a70`, covering draft edits, budget recovery, cancellation and atomic confirmation. #291 now has author visual signoff and is awaiting PR #299 merge/close; #292 may start after that close. #293–#294 remain open.
+- Post-V1 story blueprint bootstrap is specified by ADR 0029 and #286. #287–#290 are closed and merged, including draft edits, budget recovery, cancellation and atomic confirmation. #291 merged through PR #299 with author prototype signoff. #292 merged through PR #300 at `56b05e3`, with controlled Linux Goldens, author production visual signoff and `blueprint` promoted to `parity-verified`. #293 is the next executable ticket; #294 remains blocked by #293.
 - ADR 0030 resolves the scale boundary: blueprint `short/medium/long/epic` sizes are bounded opening baselines, while ADR 0010 remains the final full-book capacity target. Delivery now proceeds with #291 merge/close, then #292 production UI.
 
 ## 2. Immediate frontier
 
-1. Merge and close #291 through PR #299; the author has approved the 390 / 900 / 1180 / 1440 blueprint prototype. Then start #292 production UI.
-2. Finish #104 release closeout by binding the final release-evidence gate to a current-head release CI run. UI capability/traceability closeout is complete in #238; #239 records human raw scores with warnings, #240 records the approved variance threshold, #273 records the replacement adjudication, and CONT-001 is explicitly deferred by product decision.
-3. Do not treat automated quality gates as release approval: CONT-001 clean-packet rebuild and #279 full rerun are not V1 deliverables; `hook_prose_score = 1.882353` remains historical evidence and cannot be claimed as passed.
-4. The protected `provider-smoke` run at `11735fa` succeeded after PR #270 fixed Node 24 pinned lookup handling; EVAL-003 is verified. EVAL-004 is verified through the approved `deepseek-chat -> deepseek-flash` response alias rule, fail-closed unknown-alias tests, and Production CI 45686912713.
-5. #137/#102 remain deferred outside V1; resuming the 10M capacity claim requires a new explicit decision and a fresh benchmark.
+1. Implement #293 from `main@56b05e3`: creation estimate/default budget, idea-only blueprint redirect, confirmed overview completion state/first-chapter entry, author-facing notifications and owner E2E coverage.
+2. After #293 merges, implement #294 for queue/Worker recovery, tenant isolation, log redaction, machine-readable evidence and full acceptance.
+3. Finish #104 release closeout by binding the final release-evidence gate to a current-head release CI run. UI capability/traceability closeout is complete in #238; #239 records human raw scores with warnings, #240 records the approved variance threshold, #273 records the replacement adjudication, and CONT-001 is explicitly deferred by product decision.
+4. Do not treat automated quality gates as release approval: CONT-001 clean-packet rebuild and #279 full rerun are not V1 deliverables; `hook_prose_score = 1.882353` remains historical evidence and cannot be claimed as passed.
+5. The protected `provider-smoke` run at `11735fa` succeeded after PR #270 fixed Node 24 pinned lookup handling; EVAL-003 is verified. EVAL-004 is verified through the approved `deepseek-chat -> deepseek-flash` response alias rule, fail-closed unknown-alias tests, and Production CI 45686912713.
+6. #137/#102 remain deferred outside V1; resuming the 10M capacity claim requires a new explicit decision and a fresh benchmark.
 
 ## 3. First executable frontier (historical)
 

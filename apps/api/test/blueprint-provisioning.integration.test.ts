@@ -102,6 +102,48 @@ describe("blueprint provisioning API", () => {
     expect(response.body.data.assumptions).toHaveLength(3);
   });
 
+  it("uses the preferred planning model's configured rate in estimates", async () => {
+    const owner = await createAuthenticatedAgent("blueprint-estimate-rate@example.com");
+    await databasePool.query(
+      `INSERT INTO model_configs
+         (id, user_id, provider, label, base_url, model, purposes, encrypted_key,
+          key_masked, is_default)
+       SELECT $2, id, 'deepseek', '规划模型',
+              'https://api.deepseek.com', 'deepseek-chat',
+              '["planning"]'::jsonb, 'encrypted', 'sk-****', true
+         FROM users WHERE email = $1`,
+      ["blueprint-estimate-rate@example.com", uuidv7()],
+    );
+    const previousRates = process.env.BLUEPRINT_MODEL_RATES_JSON;
+    process.env.BLUEPRINT_MODEL_RATES_JSON = JSON.stringify({
+      "deepseek-chat": 0.000003,
+    });
+
+    try {
+      const response = await owner
+        .get("/api/v1/blueprint-estimates")
+        .query({
+          genre: "urban",
+          scaleTarget: "short",
+          chapterLengthTarget: 3000,
+        })
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({
+        estimatedTokens: 40000,
+        estimatedCostCny: 0.12,
+        defaultBudget: { maxTokens: 48000, maxCostCny: 0.5 },
+      });
+      expect(response.body.data.assumptions).toHaveLength(2);
+    } finally {
+      if (previousRates === undefined) {
+        delete process.env.BLUEPRINT_MODEL_RATES_JSON;
+      } else {
+        process.env.BLUEPRINT_MODEL_RATES_JSON = previousRates;
+      }
+    }
+  });
+
   it("creates a queued blueprint job for an idea work", async () => {
     const owner = await createAuthenticatedAgent("blueprint-create@example.com");
     const csrfToken = await csrf(owner);

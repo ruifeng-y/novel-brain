@@ -47,7 +47,7 @@ export function estimateBlueprint(input: BlueprintEstimateInput): BlueprintEstim
   const estimatedTokens = Math.round(scale.baseTokens * chapterLengthFactor);
   const usesFallbackRate = input.modelRatePerTokenCny === undefined;
   const modelRatePerTokenCny = input.modelRatePerTokenCny ?? M0_COST_PER_TOKEN_CNY;
-  const estimatedCostCny = estimatedTokens * modelRatePerTokenCny;
+  const estimatedCostCny = Number((estimatedTokens * modelRatePerTokenCny).toFixed(8));
   return {
     ruleVersion: "blueprint-estimate-v1",
     planned: {
@@ -69,6 +69,37 @@ export function estimateBlueprint(input: BlueprintEstimateInput): BlueprintEstim
   };
 }
 
+export function configuredModelRatePerTokenCny(
+  model: string,
+  env: Record<string, string | undefined> = process.env,
+): number | undefined {
+  const configured = parseConfiguredModelRates(env.BLUEPRINT_MODEL_RATES_JSON)[model];
+  if (configured !== undefined) {
+    return configured;
+  }
+  const fallback = Number(env.BLUEPRINT_MODEL_RATE_PER_TOKEN_CNY ?? "");
+  return Number.isFinite(fallback) && fallback > 0 ? fallback : undefined;
+}
+
 function roundUpToFiveJiao(value: number): number {
   return Math.max(0.5, Math.ceil(value / 0.5) * 0.5);
+}
+
+function parseConfiguredModelRates(raw: string | undefined): Record<string, number> {
+  if (!raw) {
+    return {};
+  }
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).flatMap(([model, value]) =>
+        typeof value === "number" && Number.isFinite(value) && value > 0 ? [[model, value]] : [],
+      ),
+    );
+  } catch {
+    return {};
+  }
 }

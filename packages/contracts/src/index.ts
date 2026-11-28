@@ -845,10 +845,24 @@ export const workCoverDisplayUrlSchema = z.union([
   z.string().regex(/^\/api\/v1\/works\/[0-9a-f-]+\/cover$/u, "Invalid stored cover URL"),
 ]);
 
+export const BLUEPRINT_BUDGET_LIMITS = {
+  minTokens: 20_000,
+  maxTokens: 600_000,
+  minCostCny: 0.1,
+  maxCostCny: 10,
+} as const;
+
 export const blueprintBudgetSchema = z
   .object({
-    maxTokens: z.number().int().min(20_000).max(600_000),
-    maxCostCny: z.number().min(0.1).max(10),
+    maxTokens: z
+      .number()
+      .int()
+      .min(BLUEPRINT_BUDGET_LIMITS.minTokens)
+      .max(BLUEPRINT_BUDGET_LIMITS.maxTokens),
+    maxCostCny: z
+      .number()
+      .min(BLUEPRINT_BUDGET_LIMITS.minCostCny)
+      .max(BLUEPRINT_BUDGET_LIMITS.maxCostCny),
   })
   .strict();
 export type BlueprintBudget = z.infer<typeof blueprintBudgetSchema>;

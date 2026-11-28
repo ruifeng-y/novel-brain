@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  BLUEPRINT_BUDGET_LIMITS,
   apiErrorSchema,
+  type BlueprintEstimate,
   genrePackListResponseSchema,
   workResponseSchema,
   type GenrePackDefinition,
@@ -15,6 +17,7 @@ import {
 } from "@novel-brain/contracts";
 
 import { getCsrfToken } from "../lib/csrf-client";
+import { fetchBlueprintEstimate } from "../lib/blueprint-api";
 import { ManuscriptImportPanel } from "./manuscript-import-panel";
 import { SettingsImportPanel } from "./settings-import-panel";
 
@@ -28,6 +31,26 @@ const modeLabels: Array<{ value: CreationMode; label: string }> = [
   { value: "manuscript_import", label: "导入旧稿" },
 ];
 
+const workScaleOptions: Array<{ value: WorkScaleTarget; label: string }> = [
+  { value: "short", label: "短篇 · 3 到 10 万字" },
+  { value: "medium", label: "中篇 · 30 到 50 万字" },
+  { value: "long", label: "长篇 · 100 到 300 万字" },
+  { value: "epic", label: "超长篇 · 1000 万字以上" },
+];
+
+const blueprintScaleOptions: Array<{ value: WorkScaleTarget; label: string }> = [
+  { value: "short", label: "短篇 · 1 卷 / 12 章" },
+  { value: "medium", label: "中篇 · 3 卷 / 36 章" },
+  { value: "long", label: "长篇 · 5 卷 / 60 章" },
+  { value: "epic", label: "超长篇 · 8 卷 / 96 章" },
+];
+
+const genreLabels: Record<WorkGenre, string> = {
+  xianxia: "仙侠",
+  history: "历史",
+  urban: "都市",
+};
+
 export function NewProjectWizard() {
   const router = useRouter();
   const idempotencyKey = useRef<string | null>(null);
@@ -39,6 +62,12 @@ export function NewProjectWizard() {
   const [scaleTarget, setScaleTarget] = useState<WorkScaleTarget>("long");
   const [chapterLengthTarget, setChapterLengthTarget] = useState(3000);
   const [templateKey, setTemplateKey] = useState<WorkGenre>("xianxia");
+  const [estimate, setEstimate] = useState<BlueprintEstimate | null>(null);
+  const [estimateLoading, setEstimateLoading] = useState(false);
+  const [estimateError, setEstimateError] = useState("");
+  const [estimateReloadKey, setEstimateReloadKey] = useState(0);
+  const [budgetTokens, setBudgetTokens] = useState("");
+  const [budgetCostCny, setBudgetCostCny] = useState("");
   const [packs, setPacks] = useState<GenrePackDefinition[]>([]);
   const [packsLoading, setPacksLoading] = useState(true);
   const [packsError, setPacksError] = useState("");
@@ -74,6 +103,47 @@ export function NewProjectWizard() {
     };
   }, []);
 
+  useEffect(() => {
+    if (mode !== "idea") {
+      setEstimate(null);
+      setEstimateLoading(false);
+      setEstimateError("");
+      return;
+    }
+    const controller = new AbortController();
+    setEstimateLoading(true);
+    setEstimateError("");
+    void fetchBlueprintEstimate(
+      {
+        genre,
+        scaleTarget,
+        chapterLengthTarget,
+      },
+      controller.signal,
+    )
+      .then((data) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setEstimate(data);
+        setBudgetTokens(String(data.defaultBudget.maxTokens));
+        setBudgetCostCny(data.defaultBudget.maxCostCny.toFixed(2));
+      })
+      .catch((caught) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setEstimate(null);
+        setEstimateError(caught instanceof Error ? caught.message : "开书蓝图预算加载失败。");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setEstimateLoading(false);
+        }
+      });
+    return () => controller.abort();
+  }, [chapterLengthTarget, estimateReloadKey, genre, mode, scaleTarget]);
+
   async function createWork(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (mode === "settings_import" || mode === "manuscript_import") {
@@ -96,7 +166,17 @@ export function NewProjectWizard() {
       };
       const payload: WorkCreateRequest =
         mode === "idea"
-          ? { mode, idea, ...common }
+          ? {
+              mode,
+              idea,
+              ...common,
+              blueprintBudget: parseBlueprintBudget(
+                estimate,
+                estimateLoading,
+                budgetTokens,
+                budgetCostCny,
+              ),
+            }
           : mode === "template"
             ? { mode, templateKey, ...common }
             : { mode, ...common };
@@ -113,7 +193,7 @@ export function NewProjectWizard() {
         throw new Error(await readError(response));
       }
       const work = workResponseSchema.parse(await response.json()).data;
-      router.push(`/workspace/${work.id}/overview`);
+      router.push(`/workspace/${work.id}/${mode === "idea" ? "blueprint" : "overview"}`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "作品创建失败。");
@@ -276,10 +356,11 @@ export function NewProjectWizard() {
                   onChange={(event) => setScaleTarget(event.target.value as WorkScaleTarget)}
                   value={scaleTarget}
                 >
-                  <option value="short">短篇 · 3 到 10 万字</option>
-                  <option value="medium">中篇 · 30 到 50 万字</option>
-                  <option value="long">长篇 · 100 到 300 万字</option>
-                  <option value="epic">超长篇 · 1000 万字以上</option>
+                  {(mode === "idea" ? blueprintScaleOptions : workScaleOptions).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="auth-field">
@@ -296,16 +377,124 @@ export function NewProjectWizard() {
             </div>
 
             {packsError ? <div className="model-notice danger">{packsError}</div> : null}
+            {mode === "idea" ? (
+              <section className="creation-estimate" aria-labelledby="creation-estimate-title">
+                <div className="panel-head">
+                  <div>
+                    <span className="panel-kicker">开书蓝图预算</span>
+                    <h3 id="creation-estimate-title">开书蓝图预算</h3>
+                  </div>
+                  {estimateLoading ? (
+                    <span className="badge">
+                      <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                      正在估算
+                    </span>
+                  ) : estimate ? (
+                    <span className="badge">
+                      {estimate.planned.volumes} 卷 / {estimate.planned.chapters} 章 /{" "}
+                      {estimate.planned.scenes} 场景
+                    </span>
+                  ) : null}
+                </div>
+                {estimateLoading && !estimate ? (
+                  <p className="creation-estimate-state">正在计算开书蓝图规模与预算。</p>
+                ) : estimateError ? (
+                  <div className="creation-estimate-error" role="alert">
+                    <span>{estimateError}</span>
+                    <button
+                      className="text-btn small"
+                      onClick={() => setEstimateReloadKey((current) => current + 1)}
+                      type="button"
+                    >
+                      重试
+                    </button>
+                  </div>
+                ) : estimate ? (
+                  <>
+                    <div className="creation-estimate-metrics">
+                      <div>
+                        <span>预计用量</span>
+                        <strong>预计 {formatInteger(estimate.estimatedTokens)} Token</strong>
+                      </div>
+                      <div>
+                        <span>预计费用</span>
+                        <strong>预计 {formatCurrency(estimate.estimatedCostCny)}</strong>
+                      </div>
+                      <div>
+                        <span>默认预算</span>
+                        <strong>
+                          默认上限 {formatInteger(estimate.defaultBudget.maxTokens)} Token /{" "}
+                          {formatCurrency(estimate.defaultBudget.maxCostCny)}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="creation-budget-fields">
+                      <label className="auth-field">
+                        <span>Token 上限</span>
+                        <input
+                          max={BLUEPRINT_BUDGET_LIMITS.maxTokens}
+                          min={BLUEPRINT_BUDGET_LIMITS.minTokens}
+                          onChange={(event) => {
+                            setBudgetTokens(event.target.value);
+                            setError("");
+                          }}
+                          onInvalid={(event) => {
+                            event.preventDefault();
+                            setError("Token 上限必须在 20,000 到 600,000 之间。");
+                          }}
+                          step={1_000}
+                          type="number"
+                          value={budgetTokens}
+                        />
+                      </label>
+                      <label className="auth-field">
+                        <span>费用上限（元）</span>
+                        <input
+                          max={BLUEPRINT_BUDGET_LIMITS.maxCostCny}
+                          min={BLUEPRINT_BUDGET_LIMITS.minCostCny}
+                          onChange={(event) => {
+                            setBudgetCostCny(event.target.value);
+                            setError("");
+                          }}
+                          onInvalid={(event) => {
+                            event.preventDefault();
+                            setError("费用上限必须在 0.10 元到 10.00 元之间。");
+                          }}
+                          step={0.01}
+                          type="number"
+                          value={budgetCostCny}
+                        />
+                      </label>
+                    </div>
+                    <ul className="creation-estimate-assumptions">
+                      {estimate.assumptions.map((assumption) => (
+                        <li key={assumption}>{authorFacingAssumption(assumption)}</li>
+                      ))}
+                    </ul>
+                    <small>
+                      这里只估算首轮开书蓝图，不代表作品最终全书规模。模型调用前若预计超预算，任务会暂停并保留检查点。
+                    </small>
+                  </>
+                ) : null}
+              </section>
+            ) : null}
             {error ? <div className="model-notice danger">{error}</div> : null}
 
             <div className="model-form-actions">
-              <button className="btn btn-primary" disabled={busy} type="submit">
+              <button
+                className="btn btn-primary"
+                disabled={
+                  busy ||
+                  (mode === "idea" && (estimateLoading || !estimate || Boolean(estimateError)))
+                }
+                type="submit"
+              >
                 {busy ? (
                   <LoaderCircle className="spin" size={15} aria-hidden="true" />
                 ) : (
                   <Plus size={15} aria-hidden="true" />
                 )}
-                创建作品并进入总览
+                {mode === "idea" ? "创建并生成故事蓝图" : "创建作品并进入总览"}
               </button>
             </div>
           </form>
@@ -349,7 +538,7 @@ async function readError(response: Response, fallback = "作品创建失败。")
 }
 
 function genreLabel(genre: WorkGenre): string {
-  return genre === "xianxia" ? "仙侠" : genre === "history" ? "历史" : "都市";
+  return genreLabels[genre];
 }
 
 function latestGenrePacks(packs: GenrePackDefinition[]): GenrePackDefinition[] {
@@ -378,4 +567,57 @@ function scaleLabel(scale: WorkScaleTarget): string {
       : scale === "long"
         ? "长篇"
         : "超长篇";
+}
+
+function parseBlueprintBudget(
+  estimate: BlueprintEstimate | null,
+  loading: boolean,
+  tokenValue: string,
+  costValue: string,
+) {
+  if (loading) {
+    throw new Error("开书蓝图预算仍在计算，请稍后重试。");
+  }
+  if (!estimate) {
+    throw new Error("开书蓝图预算不可用，请先重试估算。");
+  }
+  const maxTokens = Number(tokenValue);
+  const maxCostCny = Number(costValue);
+  if (
+    !Number.isInteger(maxTokens) ||
+    maxTokens < BLUEPRINT_BUDGET_LIMITS.minTokens ||
+    maxTokens > BLUEPRINT_BUDGET_LIMITS.maxTokens
+  ) {
+    throw new Error("Token 上限必须是 20,000 到 600,000 之间的整数。");
+  }
+  if (
+    !Number.isFinite(maxCostCny) ||
+    maxCostCny < BLUEPRINT_BUDGET_LIMITS.minCostCny ||
+    maxCostCny > BLUEPRINT_BUDGET_LIMITS.maxCostCny
+  ) {
+    throw new Error("费用上限必须在 0.10 元到 10.00 元之间。");
+  }
+  return {
+    maxTokens,
+    maxCostCny: Number(maxCostCny.toFixed(2)),
+  };
+}
+
+function authorFacingAssumption(assumption: string): string {
+  const scale = /^按(.+)题材和(.+)规模估算$/u.exec(assumption);
+  if (scale) {
+    const label = genreLabels[scale[1] as WorkGenre];
+    if (label) {
+      return `按${label}的开书蓝图基线估算`;
+    }
+  }
+  return assumption;
+}
+
+function formatInteger(value: number): string {
+  return value.toLocaleString("zh-CN");
+}
+
+function formatCurrency(value: number): string {
+  return `¥${value.toFixed(2)}`;
 }

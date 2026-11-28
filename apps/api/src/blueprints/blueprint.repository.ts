@@ -79,14 +79,21 @@ export class BlueprintRepository implements OnModuleDestroy {
     this.db = createDatabaseClient(this.pool);
   }
 
-  async preferredModelConfigId(userId: string): Promise<string | null> {
+  async preferredPlanningModelConfig(
+    userId: string,
+  ): Promise<{ id: string; model: string } | null> {
     return this.withTenant(userId, async (transaction) => {
       const rows = await transaction
-        .select({ id: modelConfigs.id, purposes: modelConfigs.purposes })
+        .select({
+          id: modelConfigs.id,
+          model: modelConfigs.model,
+          purposes: modelConfigs.purposes,
+        })
         .from(modelConfigs)
         .where(and(eq(modelConfigs.userId, userId), isNull(modelConfigs.deletedAt)))
         .orderBy(desc(modelConfigs.isDefault), desc(modelConfigs.updatedAt));
-      return rows.find((row) => row.purposes.includes("planning"))?.id ?? null;
+      const config = rows.find((row) => row.purposes.includes("planning"));
+      return config ? { id: config.id, model: config.model } : null;
     });
   }
 

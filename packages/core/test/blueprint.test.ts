@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { blueprintEstimateSchema } from "@novel-brain/contracts";
 
-import { canTransitionBlueprintStatus, estimateBlueprint } from "../src/blueprint";
+import {
+  canTransitionBlueprintStatus,
+  configuredModelRatePerTokenCny,
+  estimateBlueprint,
+} from "../src/blueprint";
 
 describe("estimateBlueprint", () => {
   it("scales the long blueprint deterministically from chapter length", () => {
@@ -106,5 +110,31 @@ describe("estimateBlueprint", () => {
     expect(canTransitionBlueprintStatus("waiting_review", "confirmed")).toBe(true);
     expect(canTransitionBlueprintStatus("confirmed", "running")).toBe(false);
     expect(canTransitionBlueprintStatus("failed", "confirmed")).toBe(false);
+  });
+});
+
+describe("configuredModelRatePerTokenCny", () => {
+  it("uses an exact model rate before the global rate", () => {
+    const rate = configuredModelRatePerTokenCny("deepseek-chat", {
+      BLUEPRINT_MODEL_RATES_JSON: JSON.stringify({ "deepseek-chat": 0.000003 }),
+      BLUEPRINT_MODEL_RATE_PER_TOKEN_CNY: "0.000004",
+    });
+
+    expect(rate).toBe(0.000003);
+  });
+
+  it("falls back to the global valid rate and ignores malformed configuration", () => {
+    expect(
+      configuredModelRatePerTokenCny("deepseek-chat", {
+        BLUEPRINT_MODEL_RATES_JSON: "{not-json",
+        BLUEPRINT_MODEL_RATE_PER_TOKEN_CNY: "0.000004",
+      }),
+    ).toBe(0.000004);
+    expect(
+      configuredModelRatePerTokenCny("deepseek-chat", {
+        BLUEPRINT_MODEL_RATES_JSON: JSON.stringify({ "deepseek-chat": -1 }),
+        BLUEPRINT_MODEL_RATE_PER_TOKEN_CNY: "not-a-number",
+      }),
+    ).toBeUndefined();
   });
 });
