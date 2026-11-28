@@ -19,10 +19,14 @@ const databaseUrl =
 describe("blueprint worker persistence", () => {
   let pool: ReturnType<typeof createDatabasePool>;
   let repository: WorkerBlueprintRepository;
+  const originalEncryptionKey = process.env.MODEL_CONFIG_ENCRYPTION_KEY;
+  const originalAllowInsecureLocalKey = process.env.ALLOW_INSECURE_LOCAL_MODEL_KEY;
 
   beforeAll(async () => {
     await ensureDatabaseExists(databaseUrl);
     process.env.DATABASE_URL = databaseUrl;
+    process.env.MODEL_CONFIG_ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef";
+    process.env.ALLOW_INSECURE_LOCAL_MODEL_KEY = "true";
     await runMigrations(databaseUrl);
     pool = createDatabasePool(databaseUrl);
     repository = new WorkerBlueprintRepository();
@@ -31,6 +35,8 @@ describe("blueprint worker persistence", () => {
   afterAll(async () => {
     await repository?.onModuleDestroy();
     await pool?.end();
+    restoreEnvironmentVariable("MODEL_CONFIG_ENCRYPTION_KEY", originalEncryptionKey);
+    restoreEnvironmentVariable("ALLOW_INSECURE_LOCAL_MODEL_KEY", originalAllowInsecureLocalKey);
   });
 
   it("persists candidates, checkpoints and ready notification without prose", async () => {
@@ -325,7 +331,8 @@ describe("blueprint worker persistence", () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
     const failingRepository = new FailOnceBlueprintRepository();
-    const provider = new CountingFakeGateway();
+    const canary = "BLUEPRINT_PROVIDER_RESULT_PRIVATE_CANARY";
+    const provider = new CanaryStoryBibleGateway(canary);
     try {
       await new BlueprintJobProcessor(failingRepository, provider).process(seeded.payload);
       const failed = await pool.query<{ status: string; cost: { totalTokens: number } }>(
@@ -334,6 +341,14 @@ describe("blueprint worker persistence", () => {
       );
       expect(failed.rows[0]?.status).toBe("failed");
       expect(failed.rows[0]?.cost.totalTokens).toBeGreaterThan(0);
+      const pendingTrace = await pool.query<{ output_text: string }>(
+        `SELECT output::text AS output_text
+           FROM job_steps
+          WHERE job_id = $1 AND step_key = 'story_bible'`,
+        [seeded.jobId],
+      );
+      expect(pendingTrace.rows[0]?.output_text).not.toContain(canary);
+      expect(pendingTrace.rows[0]?.output_text).toContain("providerResultEncrypted");
 
       await pool.query(`UPDATE jobs SET status = 'queued' WHERE id = $1`, [seeded.jobId]);
       await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
@@ -369,7 +384,9 @@ describe("blueprint worker persistence", () => {
       const crashingRepository = new CrashAfterCommitRepository(crashStep);
       const provider = new CountingFakeGateway();
       try {
-        await new BlueprintJobProcessor(crashingRepository, provider).process(seeded.payload);
+        await expect(
+          new BlueprintJobProcessor(crashingRepository, provider).process(seeded.payload),
+        ).rejects.toThrow("simulated worker crash");
 
         const interrupted = await pool.query<{ job_status: string; blueprint_status: string }>(
           `SELECT j.status AS job_status, wb.status AS blueprint_status
@@ -379,19 +396,9 @@ describe("blueprint worker persistence", () => {
           [seeded.jobId],
         );
         expect(interrupted.rows[0]).toEqual({
-          job_status: "failed",
-          blueprint_status: "failed",
+          job_status: "running",
+          blueprint_status: "running",
         });
-
-        await pool.query(
-          `UPDATE jobs
-              SET status = 'queued', error_code = NULL, error_message = NULL, finished_at = NULL
-            WHERE id = $1`,
-          [seeded.jobId],
-        );
-        await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
-          seeded.blueprintId,
-        ]);
 
         await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
 
@@ -564,16 +571,10 @@ describe("blueprint worker persistence", () => {
       checkpoint_version: 2,
     });
 
-    await pool.query(
-      `UPDATE jobs
-          SET status = 'queued', budget = '{"maxTokens":600000,"maxCostCny":10}'::jsonb,
-              error_code = NULL, error_message = NULL, finished_at = NULL
-        WHERE id = $1`,
-      [seeded.jobId],
-    );
-    await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
-      seeded.blueprintId,
-    ]);
+    await requeueBlueprintForRecovery(pool, seeded, {
+      maxTokens: 600_000,
+      maxCostCny: 10,
+    });
 
     await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
 
@@ -646,7 +647,7 @@ describe("blueprint worker persistence", () => {
     );
   });
 
-  it("keeps provider keys, prompts, prose and private context out of stored traces", async () => {
+  it("keeps prompt canaries, keys and provider error details out of stored traces", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
     const keyCanary = "sk-blueprint-trace-canary-never-persist";
@@ -660,11 +661,10 @@ describe("blueprint worker persistence", () => {
       privateCanary,
     ]);
 
-    await new BlueprintJobProcessor(
-      repository,
-      new LeakyFailureGateway(`${keyCanary} ${privateCanary}`),
-    ).process(seeded.payload);
+    const provider = new LeakyFailureGateway(`${keyCanary} ${privateCanary}`);
+    await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
 
+    expect(provider.prompts.some((prompt) => prompt.includes(privateCanary))).toBe(true);
     const trace = await pool.query<{ persisted_text: string }>(
       `SELECT concat_ws(
           E'\n',
@@ -766,9 +766,12 @@ class RateLimitedGateway extends FailIfCalledGateway {
 }
 
 class LeakyFailureGateway implements AiGateway {
+  readonly prompts: string[] = [];
+
   constructor(private readonly message: string) {}
 
-  async generateText(): Promise<never> {
+  async generateText(input: GenerationRequest): Promise<never> {
+    this.prompts.push(input.prompt);
     throw new AiProviderError(this.message, {
       failureClass: "unknown",
       retryable: false,
@@ -789,6 +792,27 @@ class CountingFakeGateway extends FakeAiProvider {
     const result = await super.generateText(input);
     this.generatedTokens += result.usage.inputTokens + result.usage.outputTokens;
     return result;
+  }
+}
+
+class CanaryStoryBibleGateway extends CountingFakeGateway {
+  constructor(private readonly canary: string) {
+    super();
+  }
+
+  override async generateText(input: GenerationRequest) {
+    const result = await super.generateText(input);
+    if (input.operation !== "blueprint_story_bible") {
+      return result;
+    }
+    const storyBible = JSON.parse(result.text) as {
+      cards: Array<{ content: string }>;
+    };
+    storyBible.cards[0]!.content = this.canary;
+    return {
+      ...result,
+      text: JSON.stringify(storyBible),
+    };
   }
 }
 
@@ -837,6 +861,13 @@ class CrashAfterCommitRepository extends WorkerBlueprintRepository {
       throw new Error(`simulated worker crash after ${this.crashStep}`);
     }
     return checkpoint;
+  }
+
+  override async fail(...args: Parameters<WorkerBlueprintRepository["fail"]>): Promise<void> {
+    if (this.crashed) {
+      throw new Error("simulated worker crash during failure handling");
+    }
+    return super.fail(...args);
   }
 }
 
@@ -938,6 +969,34 @@ async function expectNotification(
   if (expectedPayload) {
     expect(notification.rows[0]?.payload).toEqual(expectedPayload);
   }
+}
+
+async function requeueBlueprintForRecovery(
+  pool: ReturnType<typeof createDatabasePool>,
+  seeded: Awaited<ReturnType<typeof seedQueuedBlueprint>>,
+  budget?: { maxTokens: number; maxCostCny: number },
+) {
+  await pool.query(
+    `UPDATE jobs
+        SET status = 'queued',
+            budget = COALESCE($2::jsonb, budget),
+            error_code = NULL,
+            error_message = NULL,
+            finished_at = NULL
+      WHERE id = $1`,
+    [seeded.jobId, budget ? JSON.stringify(budget) : null],
+  );
+  await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
+    seeded.blueprintId,
+  ]);
+}
+
+function restoreEnvironmentVariable(name: string, value: string | undefined) {
+  if (value === undefined) {
+    delete process.env[name];
+    return;
+  }
+  process.env[name] = value;
 }
 
 async function seedQueuedBlueprint(pool: ReturnType<typeof createDatabasePool>) {

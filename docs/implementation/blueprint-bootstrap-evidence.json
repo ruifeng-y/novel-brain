@@ -6,22 +6,80 @@
   "validatedHead": null,
   "migration": {
     "catalogChanged": false,
-    "checkPassed": false
+    "check": {
+      "command": "pnpm check:migrations",
+      "status": "pending",
+      "result": null
+    }
   },
   "checks": {
-    "queueLossRecovery": false,
-    "workerPhaseRecovery": false,
-    "budgetResumeWithoutDuplicateProviderCalls": false,
-    "tenantIsolation": false,
-    "logNotificationTraceRedaction": false,
-    "typecheck": false,
-    "unit": false,
-    "integration": false,
-    "guardrails": false,
-    "focusedE2e": false,
-    "checkPr": false,
-    "codeReview": false,
-    "finalPrCi": false
+    "queueLossRecovery": {
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts",
+      "status": "pending",
+      "result": null
+    },
+    "workerPhaseRecovery": {
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"recovers after the worker stops\"",
+      "status": "pending",
+      "result": null
+    },
+    "budgetResumeWithoutDuplicateProviderCalls": {
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"resumes from the budget checkpoint\"",
+      "status": "pending",
+      "result": null
+    },
+    "tenantIsolation": {
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/api/test/blueprint-provisioning.integration.test.ts apps/api/test/tenant-rls.integration.test.ts",
+      "status": "pending",
+      "result": null
+    },
+    "logNotificationTraceRedaction": {
+      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"keeps provider keys\"",
+      "status": "pending",
+      "result": null
+    },
+    "typecheck": {
+      "command": "pnpm typecheck",
+      "status": "pending",
+      "result": null
+    },
+    "unit": {
+      "command": "pnpm test",
+      "status": "pending",
+      "result": null
+    },
+    "integration": {
+      "command": "pnpm test:integration",
+      "status": "pending",
+      "result": null
+    },
+    "guardrails": {
+      "command": "pnpm test:guardrails",
+      "status": "pending",
+      "result": null
+    },
+    "focusedE2e": {
+      "command": "pnpm exec playwright test apps/web/e2e/parity/blueprint.spec.ts apps/web/e2e/parity/new-project.spec.ts apps/web/e2e/parity/work-overview.spec.ts",
+      "status": "pending",
+      "result": null
+    },
+    "checkPr": {
+      "command": "pnpm check:pr -- --base origin/main --head HEAD",
+      "status": "pending",
+      "result": null
+    },
+    "codeReview": {
+      "command": "code-review e774d6c...HEAD",
+      "status": "pending",
+      "result": null
+    },
+    "finalPrCi": {
+      "command": "gh pr checks",
+      "status": "pending",
+      "runId": null,
+      "headSha": null,
+      "result": null
+    }
   },
   "visualEvidence": {
     "authorSigned": true,

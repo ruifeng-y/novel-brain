@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { decryptApiKey, encryptApiKey, maskApiKey } from "../src";
+import {
+  decryptApiKey,
+  decryptSensitiveValue,
+  encryptApiKey,
+  encryptSensitiveValue,
+  maskApiKey,
+} from "../src";
 
 describe("model config key encryption", () => {
   const originalEncryptionKey = process.env.MODEL_CONFIG_ENCRYPTION_KEY;
@@ -22,5 +28,12 @@ describe("model config key encryption", () => {
     expect(encrypted).not.toContain("sk-byok-secret-1234");
     expect(decryptApiKey(encrypted)).toBe("sk-byok-secret-1234");
     expect(maskApiKey("sk-byok-secret-1234")).toBe("****1234");
+  });
+
+  it("round-trips generic sensitive values without exposing plaintext", () => {
+    const encrypted = encryptSensitiveValue("blueprint-provider-output-canary");
+
+    expect(encrypted).not.toContain("blueprint-provider-output-canary");
+    expect(decryptSensitiveValue(encrypted)).toBe("blueprint-provider-output-canary");
   });
 });

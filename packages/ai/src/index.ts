@@ -10,7 +10,13 @@ import { M0_COST_PER_TOKEN_CNY } from "@novel-brain/core";
 
 import { requestPinnedHttps, validateProviderEndpoint } from "./provider-endpoint";
 
-export { decryptApiKey, encryptApiKey, maskApiKey } from "./model-config-crypto";
+export {
+  decryptApiKey,
+  decryptSensitiveValue,
+  encryptApiKey,
+  encryptSensitiveValue,
+  maskApiKey,
+} from "./model-config-crypto";
 export {
   isPublicProviderAddress,
   ProviderEndpointValidationError,

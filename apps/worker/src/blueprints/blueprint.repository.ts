@@ -10,7 +10,11 @@ import {
   type BlueprintStoryBibleDraft,
   type GenerateBlueprintJob,
 } from "@novel-brain/contracts";
-import type { GenerationResult } from "@novel-brain/ai";
+import {
+  decryptSensitiveValue,
+  encryptSensitiveValue,
+  type GenerationResult,
+} from "@novel-brain/ai";
 import { configuredModelRatePerTokenCny } from "@novel-brain/core";
 import { createDatabasePool } from "@novel-brain/db";
 import type { Pool, PoolClient } from "pg";
@@ -64,6 +68,7 @@ interface LoadedRow {
   encrypted_key: string | null;
   pending_step_key: string | null;
   pending_provider_result: unknown | null;
+  pending_provider_result_encrypted: string | null;
 }
 
 @Injectable()
@@ -127,7 +132,9 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
                 gp.fields, gp.field_schema, gp.rules, gp.ui_hints, gp.generation_guidance,
                 mc.provider, mc.base_url, mc.model, mc.encrypted_key,
                 pending_step.step_key AS pending_step_key,
-                pending_step.output->'providerResult' AS pending_provider_result
+                pending_step.output->'providerResult' AS pending_provider_result,
+                pending_step.output->>'providerResultEncrypted'
+                  AS pending_provider_result_encrypted
            FROM jobs AS j
            INNER JOIN work_blueprints AS wb
              ON wb.job_id = j.id
@@ -146,7 +153,8 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
                FROM job_steps AS js
               WHERE js.job_id = j.id
                 AND js.status IN ('running', 'failed')
-                AND js.output ? 'providerResult'
+                AND (js.output ? 'providerResult'
+                     OR js.output ? 'providerResultEncrypted')
               ORDER BY js.started_at DESC
               LIMIT 1
            ) AS pending_step ON true
@@ -164,6 +172,7 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
       const checkpoint = blueprintCheckpointSchema.parse(row.checkpoint);
       const pendingProviderResult = parsePendingProviderResult(
         row.pending_provider_result,
+        row.pending_provider_result_encrypted,
         row.pending_step_key,
       );
       const modelRatePerTokenCny = row.model
@@ -416,12 +425,13 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
       await client.query(
         `UPDATE job_steps
             SET status = 'running',
-                output = COALESCE(output, '{}'::jsonb) ||
-                         jsonb_build_object('providerResult', $3::jsonb,
+                output = (COALESCE(output, '{}'::jsonb)
+                          - 'providerResult' - 'providerResultEncrypted') ||
+                         jsonb_build_object('providerResultEncrypted', $3::text,
                                             'costRecorded', true),
                 cost = $4::jsonb
           WHERE job_id = $1 AND step_key = $2`,
-        [payload.jobId, step, JSON.stringify(result), JSON.stringify(cost)],
+        [payload.jobId, step, encryptSensitiveValue(JSON.stringify(result)), JSON.stringify(cost)],
       );
       await client.query(
         `UPDATE job_step_attempts
@@ -852,7 +862,7 @@ export class WorkerBlueprintRepository extends BlueprintJobStore implements OnMo
         if (failure.failureClass === "schema") {
           await client.query(
             `UPDATE job_steps
-                SET output = output - 'providerResult' - 'costRecorded'
+                SET output = output - 'providerResult' - 'providerResultEncrypted' - 'costRecorded'
               WHERE job_id = $1 AND step_key = $2`,
             [payload.jobId, step],
           );
@@ -1052,18 +1062,22 @@ function blueprintReservationKey(step: BlueprintJobStep, attempt: number): strin
 
 function parsePendingProviderResult(
   value: unknown,
+  encryptedValue: unknown,
   stepKey: string | null,
 ): { step: BlueprintJobStep; result: GenerationResult } | undefined {
   if (
     !stepKey ||
     !BLUEPRINT_JOB_STEPS.includes(stepKey as BlueprintJobStep) ||
-    !value ||
-    typeof value !== "object" ||
-    Array.isArray(value)
+    (!value && !encryptedValue)
   ) {
     return undefined;
   }
-  const record = value as Record<string, unknown>;
+  const pendingValue =
+    typeof encryptedValue === "string" ? JSON.parse(decryptSensitiveValue(encryptedValue)) : value;
+  if (!pendingValue || typeof pendingValue !== "object" || Array.isArray(pendingValue)) {
+    return undefined;
+  }
+  const record = pendingValue as Record<string, unknown>;
   const usage = record.usage;
   if (
     typeof record.text !== "string" ||

@@ -18,25 +18,37 @@ function encryptionKey(): Buffer {
   return key;
 }
 
-export function encryptApiKey(apiKey: string): string {
+export function encryptSensitiveValue(value: string): string {
   const dataKey = randomBytes(32);
-  const encryptedKey = encryptWithKey(apiKey, dataKey);
+  const encryptedKey = encryptWithKey(value, dataKey);
   const wrappedDataKey = encryptWithKey(dataKey.toString("base64"), encryptionKey());
   return JSON.stringify({ version: 1, wrappedDataKey, encryptedKey });
 }
 
-export function decryptApiKey(encrypted: string): string {
+export function decryptSensitiveValue(encrypted: string): string {
   let envelope: { version?: number; wrappedDataKey?: string; encryptedKey?: string };
   try {
     envelope = JSON.parse(encrypted) as typeof envelope;
   } catch {
-    throw new Error("Invalid encrypted model key");
+    throw new Error("Invalid encrypted sensitive value");
   }
   if (envelope.version !== 1 || !envelope.wrappedDataKey || !envelope.encryptedKey) {
-    throw new Error("Invalid encrypted model key");
+    throw new Error("Invalid encrypted sensitive value");
   }
   const dataKey = Buffer.from(decryptWithKey(envelope.wrappedDataKey, encryptionKey()), "base64");
   return decryptWithKey(envelope.encryptedKey, dataKey);
+}
+
+export function encryptApiKey(apiKey: string): string {
+  return encryptSensitiveValue(apiKey);
+}
+
+export function decryptApiKey(encrypted: string): string {
+  try {
+    return decryptSensitiveValue(encrypted);
+  } catch {
+    throw new Error("Invalid encrypted model key");
+  }
 }
 
 function encryptWithKey(value: string, key: Buffer): string {

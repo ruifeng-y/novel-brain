@@ -322,6 +322,35 @@ describe("blueprint provisioning API", () => {
     }
   });
 
+  it("redelivers a blueprint after BullMQ accepts and then loses the queued job", async () => {
+    const owner = await createAuthenticatedAgent("blueprint-queue-loss@example.com");
+    const work = await createIdeaWork(owner, "blueprint-queue-loss");
+    const blueprintPath = `/api/v1/works/${work.id}/branches/${work.mainBranch.id}/blueprint`;
+    const response = await owner.get(blueprintPath).expect(200);
+    const jobId = response.body.data.jobId as string;
+    const queue = new Queue<GenerateBlueprintJob>(WORKER_QUEUE_NAME, {
+      connection: redis,
+    });
+    try {
+      const accepted = await waitForQueueJob(queue, jobId);
+      await accepted.remove();
+      expect(await queue.getJob(jobId)).toBeUndefined();
+
+      const csrfToken = await csrf(owner);
+      const retried = await owner
+        .post(`${blueprintPath}/retry`)
+        .set("Origin", origin)
+        .set("X-CSRF-Token", csrfToken)
+        .expect(202);
+      expect(retried.body.data.jobId).toBe(jobId);
+
+      const redelivered = await waitForQueueJob(queue, jobId);
+      expect(redelivered.data.jobId).toBe(jobId);
+    } finally {
+      await queue.close();
+    }
+  });
+
   it("requeues a failed blueprint from its persisted checkpoint", async () => {
     const owner = await createAuthenticatedAgent("blueprint-failed-retry@example.com");
     const work = await createIdeaWork(owner, "blueprint-failed-retry");
