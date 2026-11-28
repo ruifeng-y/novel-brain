@@ -2,6 +2,7 @@ import { createDatabasePool, runMigrations } from "@novel-brain/db";
 import {
   AiProviderError,
   FakeAiProvider,
+  encryptSensitiveValue,
   type AiGateway,
   type GenerationRequest,
 } from "@novel-brain/ai";
@@ -293,28 +294,16 @@ describe("blueprint worker persistence", () => {
     }
   });
 
-  it("resumes from a persisted provider result before advancing the checkpoint", async () => {
+  it("resumes from an encrypted persisted provider result before advancing the checkpoint", async () => {
     await pool.query("TRUNCATE TABLE users CASCADE");
     const seeded = await seedQueuedBlueprint(pool);
     const storyBibleResult = await new FakeAiProvider().generateText({
       operation: "blueprint_story_bible",
       prompt: "seed cached story bible result",
     });
-    await pool.query(
-      `INSERT INTO job_steps
-         (id, job_id, work_id, branch_id, user_id, step_key, status, attempt,
-          input_hash, output, started_at)
-       VALUES ($1, $2, $3, $4, $5, 'story_bible', 'running', 1, $6, $7::jsonb, now())`,
-      [
-        uuidv7(),
-        seeded.jobId,
-        seeded.workId,
-        seeded.payload.branchId,
-        seeded.userId,
-        "a".repeat(64),
-        JSON.stringify({ providerResult: storyBibleResult }),
-      ],
-    );
+    await seedPendingProviderResult(pool, seeded, {
+      providerResultEncrypted: encryptSensitiveValue(JSON.stringify(storyBibleResult)),
+    });
     const provider = new CountingFakeGateway();
 
     await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
@@ -325,6 +314,32 @@ describe("blueprint worker persistence", () => {
       [seeded.blueprintId],
     );
     expect(blueprint.rows[0]?.status).toBe("waiting_review");
+  });
+
+  it("fails safely when an encrypted provider result cannot be decrypted", async () => {
+    await pool.query("TRUNCATE TABLE users CASCADE");
+    const seeded = await seedQueuedBlueprint(pool);
+    await seedPendingProviderResult(pool, seeded, {
+      providerResultEncrypted: "not-a-valid-encrypted-result",
+    });
+    const provider = new CountingFakeGateway();
+
+    await new BlueprintJobProcessor(repository, provider).process(seeded.payload);
+
+    expect(provider.generatedCalls).toBe(0);
+    const failed = await pool.query<{ status: string; error_code: string; output_text: string }>(
+      `SELECT j.status, j.error_code, js.output::text AS output_text
+         FROM jobs AS j
+         INNER JOIN job_steps AS js
+           ON js.job_id = j.id AND js.step_key = 'story_bible'
+        WHERE j.id = $1`,
+      [seeded.jobId],
+    );
+    expect(failed.rows[0]).toMatchObject({
+      status: "failed",
+      error_code: "RECOVERY_RESULT_UNREADABLE",
+    });
+    expect(failed.rows[0]?.output_text).not.toContain("providerResultEncrypted");
   });
 
   it("reuses a provider result after a real checkpoint commit failure without double charging", async () => {
@@ -989,6 +1004,28 @@ async function requeueBlueprintForRecovery(
   await pool.query(`UPDATE work_blueprints SET status = 'queued' WHERE id = $1`, [
     seeded.blueprintId,
   ]);
+}
+
+async function seedPendingProviderResult(
+  pool: ReturnType<typeof createDatabasePool>,
+  seeded: Awaited<ReturnType<typeof seedQueuedBlueprint>>,
+  output: Record<string, unknown>,
+) {
+  await pool.query(
+    `INSERT INTO job_steps
+       (id, job_id, work_id, branch_id, user_id, step_key, status, attempt,
+        input_hash, output, started_at)
+     VALUES ($1, $2, $3, $4, $5, 'story_bible', 'running', 1, $6, $7::jsonb, now())`,
+    [
+      uuidv7(),
+      seeded.jobId,
+      seeded.workId,
+      seeded.payload.branchId,
+      seeded.userId,
+      "a".repeat(64),
+      JSON.stringify(output),
+    ],
+  );
 }
 
 function restoreEnvironmentVariable(name: string, value: string | undefined) {

@@ -34,7 +34,7 @@
       "result": null
     },
     "logNotificationTraceRedaction": {
-      "command": "pnpm exec vitest run --config vitest.integration.config.mts apps/worker/test/blueprint-worker.integration.test.ts -t \"keeps provider keys\"",
+      "command": "pnpm exec vitest run --config vitest.blueprint-redaction.config.mts",
       "status": "pending",
       "result": null
     },
@@ -84,6 +84,40 @@
   "visualEvidence": {
     "authorSigned": true,
     "candidateRunId": 46149704802,
-    "artifactSha256": "D34702C697040D84C3136D314E7EAC7A9A89CB409568C434A7C2F29199F3841E"
+    "signoff": "docs/ui/v1-prototype-signoff.md",
+    "artifacts": [
+      {
+        "path": "artifacts/ui/golden/new-project/new-project-390.png",
+        "sha256": "19BEC536650E90F52E1EEB4D33D3F2589AE4D2E0BBFA544E7626D71C698DF884"
+      },
+      {
+        "path": "artifacts/ui/golden/new-project/new-project-900.png",
+        "sha256": "42D3EC4A4003253AE173D748CFEB6555E00B10F5F141F8E5D786E481FD35824C"
+      },
+      {
+        "path": "artifacts/ui/golden/new-project/new-project-1180.png",
+        "sha256": "462CE35ED353A3DA4642E31A1CDCB867BDCD6A1C4F836CDF44858F836BEE1282"
+      },
+      {
+        "path": "artifacts/ui/golden/new-project/new-project-1440.png",
+        "sha256": "D36C63D69F327B4B8203BAFF16E53244F19A8E7AB27C53FC841507802BBCB426"
+      },
+      {
+        "path": "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-390.png",
+        "sha256": "0319F7D6D3E692E20DE002BE7445252B6045142A87D4A8CD15EA11CD0227B566"
+      },
+      {
+        "path": "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-900.png",
+        "sha256": "5B34D37E5A1BECDDF40AFBE6FAFA2679D81409C958CEE2DAD0BD81E5E4A5237C"
+      },
+      {
+        "path": "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1180.png",
+        "sha256": "A6C8C2B74793D44E5C99BC41E7971DAA0D909DB98C1047A838CF2BB2C7A66979"
+      },
+      {
+        "path": "artifacts/ui/golden/work-overview/work-overview-blueprint-complete-1440.png",
+        "sha256": "1370B380D02F76D6B076F80B09332E4FB3BA4E6C6B403C0081281E8637AD1B9F"
+      }
+    ]
   }
 }

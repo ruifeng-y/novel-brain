@@ -8,8 +8,8 @@
 
 ## Delivered
 
-- Blueprint queue delivery is recoverable from the persisted queued state when Redis
-  accepts no initial delivery.
+- Blueprint queue delivery is recoverable from the persisted queued state when the
+  initial enqueue is rejected or BullMQ accepts and then loses the job.
 - The Worker resumes from the latest committed checkpoint after interruption following
   `prepare`, `story_bible`, `core_settings`, `outline`, `validate` or `await_review`.
 - Completed Provider steps are reused after recovery; only incomplete Provider steps
@@ -39,9 +39,11 @@ prepare
   -> await_review
 ```
 
-Each completed step writes its checkpoint and persisted result in the same transaction
-as the step attempt and job state. Re-delivery starts at the checkpoint step. A persisted
-Provider result may satisfy the next execution but remains subject to schema validation.
+The Provider result is encrypted and persisted immediately after the call. A separate
+transaction then commits the checkpoint, step attempt, cost and candidate state. If the
+Worker dies between those writes, re-delivery decrypts and reuses the persisted result
+instead of calling the Provider again. Corrupt recovery data fails safely without charging
+the Provider again.
 
 ## Security and Isolation
 

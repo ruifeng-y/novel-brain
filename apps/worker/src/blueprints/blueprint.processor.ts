@@ -77,6 +77,10 @@ export interface LoadedBlueprintJob {
     step: BlueprintJobStep;
     result: GenerationResult;
   };
+  pendingProviderResultFailure?: {
+    step: BlueprintJobStep;
+    message: string;
+  };
 }
 
 export interface BlueprintStepResult {
@@ -225,6 +229,21 @@ export class BlueprintJobProcessor {
       ["waiting_review", "completed", "cancelled"].includes(loaded.job.status) ||
       ["waiting_review", "confirmed", "cancelled"].includes(loaded.blueprint.status)
     ) {
+      return;
+    }
+    if (loaded.pendingProviderResultFailure) {
+      await this.repository.fail(
+        payload,
+        loaded,
+        loaded.pendingProviderResultFailure.step,
+        loaded.job.checkpoint,
+        {
+          code: "RECOVERY_RESULT_UNREADABLE",
+          message: loaded.pendingProviderResultFailure.message,
+          failureClass: "recovery",
+          retryable: false,
+        },
+      );
       return;
     }
     if (!loaded.modelConfig || !loaded.job.modelConfigId) {

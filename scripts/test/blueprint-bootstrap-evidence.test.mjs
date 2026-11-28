@@ -3,54 +3,132 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { validateBlueprintBootstrapEvidence } from "../blueprint-bootstrap-evidence.mjs";
+
 const evidence = JSON.parse(
   readFileSync("docs/implementation/blueprint-bootstrap-evidence.json", "utf8"),
 );
-const checks = {
-  ...evidence.checks,
-  migrations: evidence.migration.check,
-};
 
 describe("post-V1 blueprint bootstrap evidence", () => {
-  it("only calls the feature verified after every required check passed", () => {
-    expect(evidence).toMatchObject({
-      issue: 294,
-      feature: "blueprint-bootstrap",
-      status: "verified",
-      base: "e774d6c4988e456fab6146fb54cebdb66e14c5bb",
-      migration: { catalogChanged: false },
-      visualEvidence: {
-        authorSigned: true,
-        candidateRunId: 46149704802,
-      },
-    });
-    expect(evidence.validatedHead).toMatch(/^[0-9a-f]{40}$/u);
-    for (const [name, check] of Object.entries(checks)) {
-      expect(check.command, `${name} must name an executable check`).toMatch(
-        /^pnpm |^gh |^code-review /u,
-      );
-      expect(check.status, `${name} must pass before verified=true`).toBe("passed");
-      expect(check.result, `${name} must record concrete result evidence`).toMatch(/\S/u);
-    }
-    expect(evidence.checks.finalPrCi.runId).toMatch(/^[1-9]\d*$/u);
-    expect(evidence.checks.finalPrCi.headSha).toMatch(/^[0-9a-f]{40}$/u);
+  it("binds final claims to executed tests and the successful CI head", () => {
+    const changedSinceValidation =
+      evidence.status === "verified"
+        ? execFileSync("git", ["diff", "--name-only", `${evidence.validatedHead}..HEAD`], {
+            encoding: "utf8",
+          })
+            .split(/\r?\n/u)
+            .filter(Boolean)
+        : [];
 
-    execFileSync("git", ["merge-base", "--is-ancestor", evidence.validatedHead, "HEAD"]);
-    const changedSinceValidation = execFileSync(
-      "git",
-      ["diff", "--name-only", `${evidence.validatedHead}..HEAD`],
-      { encoding: "utf8" },
-    )
-      .split(/\r?\n/u)
-      .filter(Boolean);
-    expect(
-      changedSinceValidation.every((path) =>
-        [
-          "docs/implementation/blueprint-bootstrap.md",
-          "docs/implementation/blueprint-bootstrap-evidence.json",
-        ].includes(path),
-      ),
-      "code and test files must not change after validatedHead",
-    ).toBe(true);
+    const result = validateBlueprintBootstrapEvidence({
+      evidence,
+      report: readFileSync("docs/implementation/blueprint-bootstrap.md", "utf8"),
+      changedSinceValidation,
+      inspectRun: inspectRecordedRun,
+    });
+
+    expect(result.verified).toBe(evidence.status === "verified");
+  });
+
+  it("rejects verified evidence when the final CI head is not the validated head", () => {
+    const verified = finalizedEvidence();
+    verified.checks.finalPrCi.headSha = "b".repeat(40);
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        changedSinceValidation: [],
+        inspectRun: () => ({
+          headSha: verified.validatedHead,
+          status: "completed",
+          conclusion: "success",
+        }),
+      }),
+    ).toThrow("final CI head must equal validatedHead");
+  });
+
+  it("rejects verified evidence when a focused check executed no tests", () => {
+    const verified = finalizedEvidence();
+    verified.checks.workerPhaseRecovery.tests.passed = 0;
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report: buildReport(verified),
+        changedSinceValidation: [],
+        inspectRun: () => ({
+          headSha: verified.validatedHead,
+          status: "completed",
+          conclusion: "success",
+        }),
+      }),
+    ).toThrow("must execute at least one passing test");
+  });
+
+  it("requires the implementation report to include every recorded result", () => {
+    const verified = finalizedEvidence();
+    const report = buildReport(verified).replace(verified.checks.unit.result, "");
+
+    expect(() =>
+      validateBlueprintBootstrapEvidence({
+        evidence: verified,
+        report,
+        changedSinceValidation: [],
+        inspectRun: () => ({
+          headSha: verified.validatedHead,
+          status: "completed",
+          conclusion: "success",
+        }),
+      }),
+    ).toThrow("implementation report is missing");
   });
 });
+
+function finalizedEvidence() {
+  const verified = structuredClone(evidence);
+  verified.status = "verified";
+  verified.validatedHead = "a".repeat(40);
+  verified.migration.catalogChanged = false;
+  for (const [name, check] of Object.entries({
+    ...verified.checks,
+    migrations: verified.migration.check,
+  })) {
+    check.status = "passed";
+    check.exitCode = 0;
+    check.result = `${name} completed successfully`;
+    if (name !== "codeReview" && name !== "finalPrCi") {
+      check.tests = { passed: 1, failed: 0 };
+    }
+  }
+  verified.checks.finalPrCi = {
+    command: "gh pr checks",
+    status: "passed",
+    exitCode: 0,
+    runId: 123,
+    headSha: verified.validatedHead,
+    result: "Production CI completed successfully",
+  };
+  return verified;
+}
+
+function buildReport(value) {
+  return [
+    value.base,
+    value.validatedHead,
+    value.visualEvidence.signoff,
+    ...value.visualEvidence.artifacts.map((artifact) => artifact.path),
+    ...Object.values({
+      ...value.checks,
+      migrations: value.migration.check,
+    }).flatMap((check) => [check.command, check.result]),
+  ].join("\n");
+}
+
+function inspectRecordedRun(runId) {
+  return JSON.parse(
+    execFileSync("gh", ["run", "view", String(runId), "--json", "headSha,status,conclusion"], {
+      encoding: "utf8",
+    }),
+  );
+}
