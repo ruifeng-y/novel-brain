@@ -105,6 +105,6 @@
 - V1 基线已签收：见 `docs/ui/v1-prototype-signoff.md`。
 - 2026-11-28：作者已签收 `#291` 故事蓝图审阅页的 390 / 900 / 1180 / 1440 四档原型，覆盖全部生命周期、异常、编辑与确认状态；PR #299 合并关闭 #291 后，#292 可开始生产 UI 实现。
 - 2026-11-28：`#292` 已完成故事蓝图审阅页生产实现，接入真实 Blueprint API/Worker 状态并在 `apps/web/e2e/parity/blueprint.spec.ts` 覆盖生命周期、草稿编辑、预算恢复、重试、取消、确认门禁与四档截图/裁切检查。受控 Linux/Chromium 运行 [Production CI #46131986193](https://github.com/ruifeng-y/novel-brain/actions/runs/46131986193) 生成四档候选 Goldens，作者已确认四档蓝图与受影响壳层无异议；正常 PR Production CI [46135666145](https://github.com/ruifeng-y/novel-brain/actions/runs/46135666145) 7/7 通过后提升为 `parity-verified`。
-- 2026-11-28：`#293` 接通 idea 创建前的蓝图估算、默认预算和可编辑上下限。估算优先使用当前可用规划模型配置的单价；价格不可用时回退到 M0 单价并在 assumptions 中说明。创建后进入蓝图审阅；空白、题材模板、设定导入和旧稿导入保持原有规模文案与创建流程。蓝图确认后，总览显示“蓝图已完成”；仅当第一章仍为空且状态为 planned 时，主操作显示“开始写第一章”。ready、failed、model-config 和 budget 通知改用作者可读文案，不包含 Prompt、正文、模型 Key 或私密上下文。`new-project`、`work-overview` 与 `blueprint` owner specs 已补回归；新生产画面必须先经受控 Linux/Chromium `update_golden` 生成候选，再由作者完成四档签收，签收前两页的候选不得替代正式基线。
+- 2026-11-28：`#293` 接通 idea 创建前的蓝图估算、默认预算和可编辑上下限。估算优先使用当前可用规划模型配置的单价；价格不可用时回退到 M0 单价并在 assumptions 中说明。创建后进入蓝图审阅；空白、题材模板、设定导入和旧稿导入保持原有规模文案与创建流程。蓝图确认后，总览显示“蓝图已完成”；仅当第一章仍为空且状态为 planned 时，主操作显示“开始写第一章”。ready、failed、model-config 和 budget 通知改用作者可读文案，不包含 Prompt、正文、模型 Key 或私密上下文。`new-project`、`work-overview` 与 `blueprint` owner specs、四档 Linux/Chromium Golden 和作者视觉签收均已完成。
 - 完整组件变体和真实后端数据属于实现阶段验证，不回退原型基线。
 - 2026-11-24：#238 已把 UI-001..UI-009 收口到 `docs/implementation/m3-238-ui-capability-evidence.json`；17 个生产页仍以本契约和 parity matrix 为事实源。

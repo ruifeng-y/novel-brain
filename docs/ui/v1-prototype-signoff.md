@@ -305,9 +305,11 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 
 正常 PR Production CI [46135666145](https://github.com/ruifeng-y/novel-brain/actions/runs/46135666145) 的 7 项检查全部通过。该签收将 `blueprint` 提升为 `parity-verified`，并作为后续生产视觉回归基线；`#293` 仍按其自身依赖和实现状态推进。
 
-## 2026-11-28 #293 生产四档候选待签收
+## 2026-11-28 #293 生产四档视觉签收
 
-状态：**等待真实作者视觉签收**。
+状态：**已签收**。
+
+签收人：ruifeng-y。作者已明确回复“确认 #293 四档视觉签收”，确认以下受控 Linux/Chromium 候选作为 `new-project` 与 `work-overview` 当前生产视觉基线。
 
 `#293` 新增以下生产界面：
 
@@ -315,7 +317,7 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 - `work-overview`：蓝图确认后的“蓝图已完成”状态、第一章空稿入口，以及蓝图状态加载失败后的恢复提示。
 - 通知抽屉：蓝图 ready / failed / model-config / budget 的作者可读文案。
 
-本地 Windows 截图只用于实现检查，不作为正式基线。候选已由受控 Linux/Chromium 运行 [Production CI #46149704802](https://github.com/ruifeng-y/novel-brain/actions/runs/46149704802) 的 `update_golden` 任务在 head `ce7e371d052c0c45950f1800b643187b607a0204` 上生成，`playwright-evidence` artifact ID 为 `15265678244`。
+本地 Windows 截图只用于实现检查，不作为正式基线。候选由受控 Linux/Chromium 运行 [Production CI #46149704802](https://github.com/ruifeng-y/novel-brain/actions/runs/46149704802) 的 `update_golden` 任务在 head `ce7e371d052c0c45950f1800b643187b607a0204` 上生成，`playwright-evidence` artifact ID 为 `15265678244`；Golden 由 commit `a84ed32a5d7dbf430322026ef8b75d1ddeb95392` 纳入。
 
 候选 SHA-256：
 
@@ -332,13 +334,13 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 
 作者逐项签收入口：
 
-- [ ] 390：审阅 idea 估算与预算字段无裁切，空白/模板模式保持原文案；审阅总览完成态和第一章入口。
-- [ ] 900：审阅估算卡片、预算输入和总览完成态在窄桌面下的层级与可操作性。
-- [ ] 1180：审阅创建页新增内容未破坏原有导入入口、主操作和页面壳层。
-- [ ] 1440：审阅完整桌面创建页、总览完成态、费用/预算可读性与主操作位置。
-- [ ] 确认通知抽屉中的蓝图 ready / failed / model-config / budget 文案为作者语言且无私密内容。
+- [x] 390：审阅 idea 估算与预算字段无裁切，空白/模板模式保持原文案；审阅总览完成态和第一章入口。
+- [x] 900：审阅估算卡片、预算输入和总览完成态在窄桌面下的层级与可操作性。
+- [x] 1180：审阅创建页新增内容未破坏原有导入入口、主操作和页面壳层。
+- [x] 1440：审阅完整桌面创建页、总览完成态、费用/预算可读性与主操作位置。
+- [x] 确认通知抽屉中的蓝图 ready / failed / model-config / budget 文案为作者语言且无私密内容。
 
-在上述复选框由作者真实确认、通行 CI 结果绑定到当前 head 之前，本候选 PR 不得合并，`#293` 不得关闭或声明完成；`new-project` 与 `work-overview` 的正式基线仍指当前已签收版本，候选截图不得替代。
+正常 PR Production CI [46152485055](https://github.com/ruifeng-y/novel-brain/actions/runs/46152485055) 在 `a84ed32` 上的 `check`、`playwright` 以及 Prototype Parity、Deployment Smoke、Readiness Validation 全部通过。上述候选成为 `new-project` 与 `work-overview` 的当前生产 Golden，`#293` 的人工视觉门禁已完成。
 
 ## 变更规则
 
