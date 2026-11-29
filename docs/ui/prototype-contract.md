@@ -28,6 +28,8 @@
 | legal | `/legal/*` | 协议/隐私/AI 标识 | static/error | 无 | parity-verified；隐私、条款、AI 标识和四档 Golden 已签收 |
 | states | 无生产路由（prototype-only） | 全局状态演示 | normal/empty/loading/error/locked/readonly/conflict | 无 | 演示页，缺 disabled/permission/partial/long |
 
+> 2026-11-29：PR #303 修复静态账号设置路由被误解析为作品上下文的问题。`/workspace/settings/account` 不再显示错误的“当前作品”导航，旧 `/workspace/settings/overview` 回退 `/workspace`；修复后的 8 张 Linux Golden 候选等待作者四档视觉签收。
+
 ## 2. 组件清单
 
 | 组件 | 原型来源 | 生产约束 |

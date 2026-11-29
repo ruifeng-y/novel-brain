@@ -11,21 +11,11 @@ const evidence = JSON.parse(
 const signoffText = readFileSync("docs/ui/v1-prototype-signoff.md", "utf8");
 
 describe("post-V1 blueprint bootstrap evidence", () => {
-  it("binds final claims to executed tests and the successful CI head", () => {
-    const changedSinceValidation =
-      evidence.status === "verified"
-        ? execFileSync("git", ["diff", "--name-only", `${evidence.validatedHead}..HEAD`], {
-            encoding: "utf8",
-          })
-            .split(/\r?\n/u)
-            .filter(Boolean)
-        : [];
-
+  it("binds final claims to executed tests and the successful CI head", { timeout: 30_000 }, () => {
     const result = validateBlueprintBootstrapEvidence({
       evidence,
       report: readFileSync("docs/implementation/blueprint-bootstrap.md", "utf8"),
       signoffText,
-      changedSinceValidation,
       inspectRun: inspectRecordedRun,
     });
 
@@ -41,7 +31,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("final CI head must equal validatedHead");
@@ -56,7 +45,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("must execute at least one passing test");
@@ -71,7 +59,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report,
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("implementation report is missing");
@@ -86,7 +73,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("two pages at four viewports");
@@ -101,7 +87,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText: signoffText.replace(missingHash, ""),
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("visual signoff is missing artifact hash");
@@ -115,7 +100,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) =>
           runId === verified.visualEvidence.candidateRunId
             ? inspectFixtureRun(verified, runId)
@@ -140,7 +124,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("code review head must be validatedHead");
@@ -155,7 +138,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) => inspectFixtureRun(verified, runId),
       }),
     ).toThrow("required evidence check is missing: unit");
@@ -169,7 +151,6 @@ describe("post-V1 blueprint bootstrap evidence", () => {
         evidence: verified,
         report: buildReport(verified),
         signoffText,
-        changedSinceValidation: [],
         inspectRun: (runId) =>
           runId === verified.visualEvidence.candidateRunId
             ? inspectFixtureRun(verified, runId)

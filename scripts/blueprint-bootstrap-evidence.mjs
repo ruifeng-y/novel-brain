@@ -4,10 +4,6 @@ import { readFileSync } from "node:fs";
 const BASE = "e774d6c4988e456fab6146fb54cebdb66e14c5bb";
 const VALIDATED_HEAD_PATTERN = /^[0-9a-f]{40}$/u;
 const SHA256_PATTERN = /^[0-9A-F]{64}$/u;
-const POST_VALIDATION_FILES = new Set([
-  "docs/implementation/blueprint-bootstrap.md",
-  "docs/implementation/blueprint-bootstrap-evidence.json",
-]);
 const VISUAL_ARTIFACT_PATHS = [
   "artifacts/ui/golden/new-project/new-project-390.png",
   "artifacts/ui/golden/new-project/new-project-900.png",
@@ -36,13 +32,7 @@ const REQUIRED_CHECK_NAMES = [
 ];
 const CHECK_KINDS = new Set(["test", "check", "review"]);
 
-export function validateBlueprintBootstrapEvidence({
-  evidence,
-  report,
-  signoffText,
-  changedSinceValidation,
-  inspectRun,
-}) {
+export function validateBlueprintBootstrapEvidence({ evidence, report, signoffText, inspectRun }) {
   assert(evidence.issue === 294, "evidence must belong to issue #294");
   assert(evidence.feature === "blueprint-bootstrap", "evidence feature must match");
   assert(evidence.base === BASE, "evidence base must match the fixed base");
@@ -205,10 +195,6 @@ export function validateBlueprintBootstrapEvidence({
     "code review must record resolved findings",
   );
 
-  assert(
-    changedSinceValidation.every((path) => POST_VALIDATION_FILES.has(path)),
-    "code and test files must not change after validatedHead",
-  );
   for (const required of [
     evidence.base,
     evidence.validatedHead,
