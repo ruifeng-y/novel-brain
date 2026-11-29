@@ -27,6 +27,7 @@ import { clearCsrfCache, getCsrfToken } from "../lib/csrf-client";
 import { clearActiveBranch, fetchWorkOverview, selectActiveBranch } from "../lib/work-api";
 import { subscribeWorkContextRefresh } from "../lib/work-context-events";
 import { branchLabel, isWorkReadonly, readonlyScopeLabel } from "../lib/work-presentation";
+import { parseWorkRoute } from "../lib/work-route";
 import { NotificationCenter } from "./notification-center";
 import { SearchCenter } from "./search-center";
 
@@ -68,9 +69,7 @@ export function AppShell({
   const [activeWork, setActiveWork] = useState<ActiveWorkContext | null>(null);
   const [selectedBranchId, setSelectedBranchId] = useState("");
   const [workContextError, setWorkContextError] = useState("");
-  const workPathMatch = pathname.match(/^\/workspace\/([^/]+)\/([^/]+)/u);
-  const workId = workPathMatch?.[1];
-  const workSection = workPathMatch?.[2];
+  const { workId, section: workSection } = parseWorkRoute(pathname);
   const showWorkContext =
     workSection === "overview" || workSection === "blueprint" || workSection === "export";
   const current = pathname.endsWith("/overview")

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { AppShell } from "../../../../components/app-shell";
 import { WorkOverview } from "../../../../components/work-overview";
 import { getCurrentAuthState } from "../../../../lib/auth";
+import { isWorkId } from "../../../../lib/work-route";
 
 export default async function WorkOverviewPage({
   params,
@@ -17,6 +18,9 @@ export default async function WorkOverviewPage({
     redirect("/login?reason=permission");
   }
   const { workId } = await params;
+  if (!isWorkId(workId)) {
+    redirect("/workspace");
+  }
 
   return (
     <AppShell user={auth.data.user}>

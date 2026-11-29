@@ -56,6 +56,16 @@ test.beforeEach(async () => {
   await resetRateLimits();
 });
 
+test("does not treat account settings as a work route", async ({ page, context, request }) => {
+  await authenticatedPage(page, context, request);
+
+  await expect(page.getByText("当前作品")).toHaveCount(0);
+  await expect(page.locator('a[href="/workspace/settings/overview"]')).toHaveCount(0);
+
+  await page.goto("/workspace/settings/overview");
+  await expect(page).toHaveURL(/\/workspace$/u);
+});
+
 test("account settings supports create, test, edit and delete", async ({
   page,
   context,
