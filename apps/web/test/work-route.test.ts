@@ -12,6 +12,10 @@ describe("work route parsing", () => {
     expect(isWorkId("settings")).toBe(false);
   });
 
+  it("rejects non-v7 UUIDs", () => {
+    expect(isWorkId("01a2261a-3e8e-4931-961d-a3cf9648489f")).toBe(false);
+  });
+
   it("extracts a UUID work id and section from a featured work route", () => {
     const workId = "01a2261a-3e8e-7931-961d-a3cf9648489f";
 

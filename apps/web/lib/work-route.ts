@@ -1,7 +1,7 @@
-const WORK_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+import { uuidV7Schema } from "@novel-brain/contracts";
 
 export function isWorkId(value: string): boolean {
-  return WORK_ID_PATTERN.test(value);
+  return uuidV7Schema.safeParse(value).success;
 }
 
 export function parseWorkRoute(pathname: string): {
