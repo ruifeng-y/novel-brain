@@ -133,6 +133,14 @@ Batch Golden 覆盖暂停、失败、成本硬停、审核决策部分失败和�
 
 正常 PR Production CI [44899778462](https://github.com/ruifeng-y/novel-brain/actions/runs/44899778462) 的 `check` 与 `playwright`、Deployment Smoke [44899778435](https://github.com/ruifeng-y/novel-brain/actions/runs/44899778435) 均通过；现有四档 Golden 无需更新，`account-settings` 提升为 `parity-verified`。
 
+## 2026-11-29 account-settings 设置路由修复候选（待签收）
+
+PR #303 修复账号设置页被误解析为作品路由的问题。静态 `/workspace/settings` 与 `/workspace/settings/account` 不再进入作品上下文，页面不再显示错误的“当前作品”导航；旧 `/workspace/settings/overview` 链接回退工作台。真实作品路由 `/workspace/{uuid}/overview` 保持原有行为。
+
+正常 Linux 回归 [Production CI #46238588273](https://github.com/ruifeng-y/novel-brain/actions/runs/46238588273) 保留了常规态与 Key 错误态各四档的实际截图。候选文件位于 `artifacts/ui/candidates/workspace-route-context/account-settings/`，并已同步写入 `artifacts/ui/golden/account-settings/`。像素审计确认顶部壳层不变，仅移除错误导航后主体分别上移 75px（390）与 58px（900、1180、1440），各档主体残余差异低于 0.13%。
+
+该记录不是作者签收。需要作者逐项确认 `account-settings-{390,900,1180,1440}.png` 与 `account-settings-key-error-{390,900,1180,1440}.png` 共 8 张候选；确认前 PR #303 不得 merge。
+
 ## 2026-11-17 export-publish 视觉签收
 
 签收人：ruifeng-y。作者确认 `artifacts/ui/candidates/m3-130-export-publish/` 中导出与发布页的 390 / 900 / 1180 / 1440 四档候选截图，并同意将其作为正式 Golden。
